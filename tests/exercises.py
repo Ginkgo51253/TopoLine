@@ -85,6 +85,66 @@ def additional(h):
     note('mirror, tab, viewport selection, box, Ctrl, Alt, Delete, params OK')
 
 
+def hover(x, y, color):
+    count = len(p.history.past)
+    mouse('move', x,y)
+    if not (p.hint_pos or p.preview.extra):
+        note('no queued hint '+repr((x,y,p.editing,p.gesture.mode)))
+    loop = C.QEventLoop()
+    C.QTimer.singleShot(85,loop.quit)
+    loop.exec_()
+    assert p.preview.extra, repr((x,y,p.hint_pos,p.logs))
+    assert p.preview.extra[0][0] == getattr(sys.modules['_topoline_2.interaction'],color), repr(p.preview.extra)
+    assert len(p.history.past) == count
+    return p.preview.extra[0][2][0]
+
+
+def interactions(h):
+    saved = p.sketch.points.copy()
+    count = len(p.history.past)
+    mouse('Press',-h,-h)
+    mouse('move',-h-12,-h+7)
+    assert all(p.sketch.points[i] != q for i,q in saved.items()), repr((saved,p.sketch.points))
+    click(-h-12,-h+7,button=Q.RightButton)
+    mouse('Release',-h-12,-h+7)
+    assert saved == p.sketch.points and count == len(p.history.past)
+    tip = hover(0,-h+3,'FOCUS')
+    click(0,-h+3)
+    assert p.sketch.chain == [p.sketch.point_id]
+    assert p.sketch.points[p.sketch.point_id] == tip
+    hover(h//3,0,'YELLOW')
+    hover(0,h-3,'CLOSE')
+    click(0,h-3)
+    assert len(p.sketch.regions) == 2 and not p.sketch.chain
+    assert len(p.history.past) == count+2
+    p.undo.click()
+    assert len(p.sketch.regions) == 1 and len(p.sketch.chain) == 1
+    p.redo.click()
+    assert len(p.sketch.regions) == 2
+    p.undo.click()
+    p.undo.click()
+    assert p.sketch.points == saved
+    note('group drag, cancel, hover, edge-to-edge split, undo/redo OK')
+
+
+def curved_join(h):
+    old = p.sketch.regions['A1'].grid
+    click(h,-h)
+    click(2*h,-h)
+    click(2*h,h//3)
+    hover(h,h,'CLOSE')
+    click(h,h)
+    assert not p.sketch.chain and len(p.sketch.regions) == 2, repr((p.sketch.chain,p.sketch.points,p.logs))
+    assert p.sketch.regions['A1'].grid is old
+    snap('toadjoined')
+    second = p.sketch.output()
+    p.undo.click()
+    assert len(p.sketch.regions) == 1 and len(p.sketch.chain) == 3
+    p.redo.click()
+    assert second == p.sketch.output()
+    note('JadeToad adjacent patch: %s total quads, undo/redo OK' % len(second[1]))
+
+
 def original():
     if is_maya:
         obj = om.MSelectionList().add(source).getDagPath(0)

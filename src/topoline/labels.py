@@ -52,10 +52,13 @@ TEXT = {
 }
 
 KEYS = [
-    (('左键单击', 'Click'), ('建点、连线或选区域', 'Draw or select region'), 'viewport'),
-    (('拖动点', 'Drag point'), ('沿表面移动', 'Slide on surface'), 'viewport'),
-    (('单击 / 双击边', 'Click edge ×1/2'), ('插入引导点', 'Insert guide point'), 'viewport'),
-    (('点回起点', 'Click start'), ('闭合成区', 'Close region'), 'chain'),
+    (('左键单击', 'Click'), ('建点或从旧点续画', 'Draw or resume'), 'viewport'),
+    (('移动鼠标', 'Hover'), ('预览落点和连线', 'Preview snap and line'), 'chain'),
+    (('拖动点或边', 'Drag guides'), ('沿表面移动所选', 'Slide selection'), 'viewport'),
+    (('拖动中右键', 'RMB in drag'), ('取消本次拖动', 'Cancel drag'), 'viewport'),
+    (('单击 / 双击边', 'Click edge ×1/2'), ('沿边插点或接线', 'Insert or connect'), 'viewport'),
+    (('点旧点或边', 'Join guides'), ('收笔，围合即铺面', 'End and fill loops'), 'chain'),
+    (('区域页单击', 'Areas / click'), ('选中区域', 'Select region'), 'viewport'),
     (('Enter / 右键', 'Enter / RMB'), ('收笔，三点起闭合', 'Finish, close at 3+'), 'chain'),
     (('Backspace',)*2, ('退回最后一点', 'Remove last point'), 'chain'),
     (('Ctrl + 左键', 'Ctrl + click'), ('多选点线', 'Toggle selection'), 'viewport'),

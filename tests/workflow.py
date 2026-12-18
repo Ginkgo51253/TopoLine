@@ -176,7 +176,7 @@ else:
         if kind in ('Click','Press'):
             user.SendMessageW(hwnd,0x204 if right else 0x201,flag+(2 if right else 1),pos)
         if kind == 'move':
-            user.SendMessageW(hwnd,0x200,flag+1,pos)
+            user.SendMessageW(hwnd,0x200,flag+int(bool(p.host.listener.active)),pos)
         if kind in ('Click','Release'):
             user.SendMessageW(hwnd,0x205 if right else 0x202,flag,pos)
         app.processEvents()
@@ -273,6 +273,7 @@ def check():
     p.grab().save(base+'en.png')
     p.tabs.setCurrentIndex(0)
     additional(h)
+    interactions(h)
     click(0,-h)
     assert len(p.sketch.points) == 5, repr(p.logs)
     key(Q.Key_Z,Q.ControlModifier)
@@ -302,9 +303,17 @@ def check():
     click(h,-h)
     click(2*h,-h)
     click(2*h,h)
+    hover(h,h,'CLOSE')
+    snap('hover')
     click(h,h)
-    click(h,-h)
     assert len(p.sketch.regions) == 2, repr((p.logs,p.sketch.chain))
+    assert not p.sketch.chain
+    p.undo.click()
+    assert len(p.sketch.regions) == 1 and len(p.sketch.chain) == 3
+    p.redo.click()
+    assert len(p.sketch.regions) == 2 and not p.sketch.chain
+    note('borrowed boundary auto-fill, history OK')
+    snap('joined')
     p.table.item(1, 3).setCheckState(Q.Unchecked)
     assert len(p.sketch.output()[1]) == 64
     p.generate()
@@ -345,6 +354,7 @@ def check():
     assert p.sketch.regions, repr((p.logs, p.sketch.chain))
     snap('toad')
     endurance()
+    curved_join(h)
     vertices, faces = p.sketch.output()
     error = max(sum((i-j)**2 for i,j in zip(v,p.sketch.surface.closest(v)))**.5 for v in vertices)
     assert error < p.sketch.surface.size*.0001, error

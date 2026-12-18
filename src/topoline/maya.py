@@ -6,7 +6,7 @@ import maya.api.OpenMaya as om
 import maya.api.OpenMayaUI as apiui
 from maya.OpenMayaUI import MQtUtil
 from .geometry import Problem, sub, length, add
-from .interaction import pick
+from .interaction import LARGE, pick
 from .qt import C, Q, W, shortcut
 try:
     from shiboken6 import wrapInstance, isValid
@@ -106,6 +106,10 @@ class View(object):
     def global_point(self, xy):
         return self.widget.mapToGlobal(C.QPoint(*xy))
 
+    def stamp(self):
+        return (self.widget, self.port.portWidth(), self.port.portHeight(), self.sx, self.sy,
+                tuple(self.port.modelViewMatrix()), tuple(self.port.projectionMatrix()))
+
     def ray(self, xy):
         p, d = om.MPoint(), om.MVector()
         self.port.viewToWorld(int(xy[0]*self.sx), self.port.portHeight()-1-int(xy[1]*self.sy), p, d)
@@ -150,6 +154,7 @@ class Lines(object):
         fn.findPlug('overrideEnabled', False).setBool(True)
         fn.findPlug('overrideRGBColors', False).setBool(True)
         self.fn, self.color = fn, None
+        self.saved = None
 
     def update(self, color, paths):
         if color != self.color:
@@ -226,6 +231,8 @@ class Host(C.QObject):
         C.QObject.__init__(self)
         self.layers = []
         self.hilite = {}
+        self.tracking = {}
+        self.skip_right = False
         self.ui = self.capture = None
         self.timer = C.QTimer(self)
         self.timer.timeout.connect(self.check)
@@ -246,6 +253,7 @@ class Host(C.QObject):
         self.ui = ui
         if not list(self.views()):
             raise Problem('view')
+        self.track()
         for panel in cmds.getPanel(type='modelPanel'):
             if cmds.modelEditor(panel, exists=True):
                 self.hilite[panel] = cmds.modelEditor(panel, q=True, selectionHiliteDisplay=True)
@@ -253,15 +261,29 @@ class Host(C.QObject):
         W.QApplication.instance().installEventFilter(self)
         self.timer.start(350)
 
+    def track(self):
+        for view in self.views():
+            w = view.widget
+            if w not in self.tracking:
+                self.tracking[w] = w.hasMouseTracking()
+                w.setMouseTracking(True)
+
     def check(self):
         if self.ui and not self.ui.sketch.surface.valid():
             self.ui.log('lost')
             self.ui.stop()
+        elif self.ui:
+            self.track()
 
     def end(self):
         W.QApplication.instance().removeEventFilter(self)
         self.timer.stop()
         self.ui = self.capture = None
+        self.skip_right = False
+        for w, state in self.tracking.items():
+            if isValid(w):
+                w.setMouseTracking(state)
+        self.tracking.clear()
         try:
             while self.layers:
                 delete_temp(self.layers.pop().node)
@@ -273,17 +295,21 @@ class Host(C.QObject):
             cmds.refresh(force=True)
 
     def draw(self, groups):
-        radius = self.ui.sketch.surface.size*.006
         for i, (color, paths, dots) in enumerate(groups):
             if i == len(self.layers):
                 self.layers.append(Lines())
+            layer = self.layers[i]
+            if layer.saved is groups[i] and layer.node.isValid():
+                continue
+            radius = self.ui.sketch.surface.size*(.010 if color in LARGE else .006)
             curves = paths[:]
             for p in dots:
                 for j in range(3):
                     delta = [0., 0., 0.]
                     delta[j] = radius
                     curves.append([sub(p, delta), add(p, delta)])
-            self.layers[i].update(color, curves)
+            layer.update(color, curves)
+            layer.saved = groups[i]
         while len(self.layers) > len(groups):
             delete_temp(self.layers.pop().node)
         if not cmds.about(batch=True):
@@ -291,10 +317,10 @@ class Host(C.QObject):
 
     def eventFilter(self, obj, event):
         t, E = event.type(), C.QEvent
+        if t == E.Leave and self.ui and isinstance(obj,W.QWidget) and obj in self.tracking:
+            self.ui.clear_hover()
         if not self.ui or t not in (E.MouseButtonPress, E.MouseButtonDblClick, E.MouseButtonRelease,
                                     E.MouseMove, E.ShortcutOverride, E.KeyPress, E.KeyRelease):
-            return False
-        if t == E.MouseMove and not self.capture:
             return False
         if W.QApplication.activeModalWidget() or W.QApplication.activePopupWidget():
             return False
@@ -316,6 +342,14 @@ class Host(C.QObject):
             return True
         if t != E.MouseMove and event.button() not in (Q.LeftButton, Q.RightButton):
             return False
+        if event.button() == Q.RightButton:
+            if t == E.MouseButtonRelease and self.skip_right:
+                self.skip_right = False
+                return True
+            if self.capture and t == E.MouseButtonPress:
+                self.skip_right = True
+                self.ui.safe(self.ui.cancel_gesture)
+                return True
         if alt and event.button() == Q.RightButton and not self.capture:
             return False
         pos = event.globalPos()
@@ -334,6 +368,12 @@ class Host(C.QObject):
             return False
         local = view.widget.mapFromGlobal(pos)
         xy = local.x(), local.y()
+        if t == E.MouseMove and not self.capture:
+            if event.buttons() == Q.NoButton:
+                self.ui.hover(view, xy, ctrl, shift, alt)
+            else:
+                self.ui.clear_hover()
+            return False
         if t in (E.MouseButtonPress, E.MouseButtonDblClick):
             if alt and pick(self.ui.sketch, self.ui.preview, view, xy)[0] is None:
                 return False

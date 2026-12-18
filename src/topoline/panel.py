@@ -17,6 +17,10 @@ class Panel(W.QWidget):
         self.editing = self.sync = False
         self.sketch = self.preview = self.pending = self.rubber = None
         self.gesture = Gesture(self)
+        self.hover_timer = C.QTimer(self)
+        self.hover_timer.setSingleShot(True)
+        self.hover_timer.timeout.connect(self.draw_hover)
+        self.hint_pos = None
         self.lang = 0
         self.logs = deque(maxlen=100)
         self.history = History()
@@ -116,6 +120,7 @@ class Panel(W.QWidget):
         self.fit_page(0)
 
     def fit_page(self, index):
+        self.clear_hover()
         height = 316 if index == 0 else 377
         self.tabs.setMinimumHeight(154 if index == 0 else 213)
         if self.height() <= 388:
@@ -230,6 +235,9 @@ class Panel(W.QWidget):
         self.toggle.setText(self.t('stop' if self.editing else 'start'))
 
     def travel(self, redo):
+        if self.pending and self.gesture.mode:
+            self.cancel_gesture()
+            return
         self.end_gesture()
         state = self.history.step(redo)
         key = 'redo' if redo else 'undo'
@@ -309,6 +317,7 @@ class Panel(W.QWidget):
 
     def stop(self):
         if self.editing:
+            self.clear_hover(False)
             self.editing = False
             self.end_gesture()
             self.host.end()
@@ -318,7 +327,32 @@ class Panel(W.QWidget):
 
     def paint(self):
         if self.editing:
+            self.clear_hover(False)
             self.host.draw(self.preview.groups())
+
+    def hover(self, view, xy, ctrl, shift, alt):
+        if self.editing:
+            self.hint_pos = (view, xy, ctrl, shift, alt)
+            if not self.hover_timer.isActive():
+                self.hover_timer.start(20)
+
+    def draw_hover(self):
+        if not self.editing or not self.hint_pos:
+            return
+        hint, self.hint_pos = self.hint_pos, None
+        preview = self.preview
+        extra = self.safe(preview.hover, *(hint+(self.radius.value(),))) or []
+        if extra != preview.extra:
+            preview.extra = extra
+            self.safe(self.host.draw, preview.base+extra)
+
+    def clear_hover(self, redraw=True):
+        self.hover_timer.stop()
+        self.hint_pos = None
+        if self.preview and self.preview.extra:
+            self.preview.extra = []
+            if redraw and self.editing:
+                self.safe(self.host.draw, self.preview.base)
 
     def refresh(self):
         s = self.sketch
@@ -444,10 +478,24 @@ class Panel(W.QWidget):
         if before:
             self.remember(before)
 
+    def cancel_gesture(self):
+        before, self.pending = self.pending, None
+        self.gesture.mode = None
+        self.box(None)
+        if before:
+            self.sketch, values = before.restore()
+            self.preview = Preview(self.sketch)
+            self.set_values(values)
+            self.refresh()
+
     def pointer(self, event, view, xy, *flags):
         if not self.editing:
             return
         if event == 'press':
+            self.clear_hover()
+            if flags[-1] and self.pending and self.gesture.mode:
+                self.safe(self.cancel_gesture)
+                return
             self.end_gesture()
             self.pending = self.frame()
         try:

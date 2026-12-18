@@ -2,7 +2,9 @@
 import unittest
 from test_geometry import Plane, square
 from topoline.model import Sketch
-from topoline.interaction import Gesture, Preview, pick, region_at, trace
+from topoline.interaction import (Gesture, Preview, pick, region_at, trace,
+                                  PINK, YELLOW, CLOSE, FOCUS)
+from topoline.history import clone, same
 
 
 class View(object):
@@ -54,4 +56,48 @@ class Interaction(unittest.TestCase):
         self.assertEqual(5, len(s.points))
         self.click((0,0), (-20,-10))
         self.assertEqual((-.2,-.1,0.), s.points[1])
+        self.assertEqual([5],s.chain)
+        self.assertFalse(s.fresh)
+
+    def test_hover_edge_snap_and_chord(self):
+        for p in square+[square[0]]:
+            self.click(self.view.project(p))
+        s = self.sketch
+        v = self.view
+        before = clone(s)
+        def hint(xy, shift=False, alt=False):
+            return self.preview.hover(v,xy,False,shift,alt,5)[0]
+        self.assertEqual(FOCUS,hint((50,5))[0])
+        self.assertEqual((.5,0.,0.),hint((50,5))[2][0])
+        self.assertEqual(PINK,hint((6,0),alt=True)[0])
+        self.assertEqual(33,len(hint((0,0),shift=True)[1][0]))
+        self.assertTrue(same(s,before))
+        self.click((50,5))
+        self.assertEqual((.5,0.,0.),s.points[5])
+        self.assertEqual(YELLOW,hint((50,120))[0])
+        self.assertEqual(PINK,hint((50,240))[0])
+        self.assertEqual(CLOSE,hint((50,196))[0])
+        self.click((50,196))
+        self.assertEqual(2,len(s.regions))
+        self.assertFalse(s.chain)
+        self.assertEqual((.5,2.,0.),s.points[6])
+        self.click((4,4))
+        self.assertEqual([1],s.chain)
+        self.assertEqual(6,len(s.points))
+
+    def test_press_offset_and_group(self):
+        for p in square+[square[0]]:
+            self.click(self.view.project(p))
+        s = self.sketch
+        self.click((5,0),(15,0))
+        self.assertAlmostEqual(.1,s.points[1][0])
+        self.assertFalse(s.chain)
+        s.nodes.update((1,4))
+        self.click((10,0),(20,0))
+        self.assertAlmostEqual(.2,s.points[1][0])
+        self.assertAlmostEqual(.1,s.points[4][0])
+        self.click((100,4),(100,24))
+        self.assertAlmostEqual(.2,s.points[1][1])
+        self.assertAlmostEqual(.2,s.points[2][1])
+        self.assertEqual(4,len(s.points))
         self.assertFalse(s.chain)

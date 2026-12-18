@@ -1,13 +1,21 @@
 # -*- coding: utf-8 -*-
 from __future__ import division
-from math import ceil
-from .geometry import sub, length, mix, pairs, orient
+from math import cos, sin, pi
+from collections import defaultdict
+from .network import drape, crossings, bounds, overlaps
+from .geometry import sub, add, mul, unit, cross, mix, pairs, orient, edge
 from .model import boundary
 
 TEAL = (49, 214, 188)
 BLUE = (105, 192, 255)
 AMBER = (255, 166, 57)
 WHITE = (255, 247, 205)
+CORAL = (255, 112, 84)
+PINK = (255, 56, 150)
+YELLOW = (255, 226, 62)
+CLOSE = (140, 255, 96)
+FOCUS = (255, 255, 245)
+LARGE = (PINK, YELLOW, CLOSE, FOCUS)
 GRAY = (153, 162, 179)
 
 
@@ -26,27 +34,34 @@ def trace(grid):
             yield path
 
 
-def drape(surface, path):
-    result = [path[0]]
-    for a, b in zip(path, path[1:]):
-        steps = max(1, int(ceil(length(sub(a,b))*64/surface.size)))
-        result.extend(surface.closest(mix(a, b, j/steps)) for j in range(1, steps))
-        result.append(b)
-    return result
+def ring(surface, p, percent):
+    n = unit(surface.normal(p))
+    x = unit(cross(n, (0,1,0) if abs(n[0]) > .8 else (1,0,0)))
+    y = cross(n, x)
+    r = surface.size*percent/100
+    path = []
+    for i in range(32):
+        angle = 2*pi*i/32
+        offset = add(mul(x, r*cos(angle)), mul(y, r*sin(angle)))
+        path.append(surface.closest(add(p, offset)))
+    return path+[path[0]]
 
 
 class Preview(object):
     def __init__(self, sketch):
         self.s = sketch
-        self.wires = {}
-        self.guides = {}
+        self.wires, self.guides = {}, {}
+        self.base, self.extra = [], []
+        self.stamp = None
+        self.nodes, self.points, self.bad, self.boxes = set(), {}, set(), {}
 
     def groups(self):
         s = self.s
-        cache, guides, groups = {}, {}, []
+        cache, groups, closed = {}, [], set()
         for r in s.regions.values():
             if not r.visible:
                 continue
+            closed.update(boundary(r.loop))
             k = (r.grid, r.grid.version)
             if k not in self.wires:
                 cache[k] = [drape(s.surface, path) for path in trace(r.grid)]
@@ -55,18 +70,68 @@ class Preview(object):
             color = BLUE if r.key in s.selected else (GRAY if r.locked else TEAL)
             groups.append((color, cache[k], []))
         nodes, lines = s.visible()
-        for e in lines:
-            a, b = (s.points[i] for i in e)
-            old = self.guides.get(e)
-            guides[e] = old if old and old[0] == a and old[-1] == b else drape(s.surface, (a, b))
-        self.guides, self.wires = guides, cache
+        guides = s.paths(lines)
+        if nodes != self.nodes or guides != self.guides or self.points != s.points:
+            self.stamp = None
+            self.boxes = {e: bounds(path) for e, path in guides.items()}
+            self.bad = crossings(guides, s.surface.size)
+            self.nodes, self.guides, self.points = nodes, guides, s.points.copy()
+        self.wires = cache
         active = s.nodes.union(s.chain[-1:])
-        for chosen, color in ((False, AMBER), (True, WHITE)):
-            paths = [path for e, path in guides.items() if (e in s.lines) == chosen]
-            dots = [s.points[i] for i in nodes if (i in active) == chosen]
-            if paths or dots:
-                groups.append((color, paths, dots))
+        by_color = defaultdict(list)
+        for e, path in guides.items():
+            color = PINK if e in self.bad else WHITE if e in s.lines else CORAL if e in closed else AMBER
+            by_color[color].append(path)
+        for color in (AMBER, CORAL, WHITE, PINK):
+            dots = [s.points[i] for i in nodes if (i in active) == (color == WHITE)] if color in (AMBER,WHITE) else []
+            if by_color[color] or dots:
+                groups.append((color, by_color[color], dots))
+        self.base, self.extra = groups, []
+        self.connected = None
         return groups
+
+    def reaches(self, start, end):
+        if self.connected is None:
+            neighbors = defaultdict(set)
+            for i,j in self.guides:
+                neighbors[i].add(j)
+                neighbors[j].add(i)
+            todo = [start]
+            self.connected = {start}
+            while todo:
+                for i in neighbors[todo.pop()]-self.connected:
+                    self.connected.add(i)
+                    todo.append(i)
+        return end in self.connected
+
+    def hover(self, view, xy, ctrl, shift, alt, radius):
+        s = self.s
+        if shift:
+            p = view.hit(xy)
+            return [(FOCUS, [ring(s.surface, p, radius)], [])] if p is not None else []
+        node, line, p = target(s, self, view, xy)
+        if alt:
+            return [(PINK, [], [p])] if node is not None else []
+        marker = [self.guides[line]] if line else []
+        if ctrl or not s.chain:
+            return [(FOCUS, marker, [p])] if node is not None or line else []
+        start = s.chain[-1]
+        if p is None or start == node:
+            return []
+        route = drape(s.surface, (s.points[start], p))
+        end = line[0] if line else node
+        closing = end is not None and self.reaches(start, end)
+        color = CLOSE if closing else YELLOW
+        if node is not None and edge(start,node) in self.guides or line and start in line:
+            return [(FOCUS, marker, [p])]
+        key = (start, node if node is not None else -1)
+        box = bounds(route)
+        candidates = {e:path for e,path in self.guides.items() if e != line and
+                      overlaps(box, self.boxes[e], s.surface.size*1.e-5)}
+        candidates[key] = route
+        if self.bad or crossings(candidates, s.surface.size, {key}):
+            color = PINK
+        return [(color, [route]+marker, [p])]
 
 
 def distance2(a, b):
@@ -80,26 +145,44 @@ def nearest(xy, a, b):
     return distance2(xy, (a[0]+u*t, a[1]+v*t)), t
 
 
-def pick(sketch, preview, view, xy):
+def target(sketch, preview, view, xy):
+    # Keep projections only while the viewport and the sketch stay unchanged.
+    stamp = view.stamp() if hasattr(view, 'stamp') else None
+    if stamp is None or stamp != preview.stamp:
+        preview.stamp = stamp
+        preview.screen = {}
+    screen = preview.screen
+
+    def project(p):
+        if p not in screen:
+            screen[p] = view.project(p)
+        return screen[p]
+
     best, node = 81., None
-    for i in sketch.visible()[0]:
+    for i in preview.nodes:
         p = sketch.points[i]
-        pos = view.project(p)
+        pos = project(p)
         if pos and distance2(xy, pos) < best and view.visible(p):
             best, node = distance2(xy, pos), i
     if node is not None:
-        return node, None
-    best, line = 36., None
+        return node, None, sketch.points[node]
+    best, line, snapped = 36., None, None
     for e, path in preview.guides.items():
-        a = view.project(path[0])
+        a = project(path[0])
         for i, p in enumerate(path[1:]):
-            b = view.project(p)
+            b = project(p)
             if a and b:
                 d, t = nearest(xy, a, b)
-                if d < best and view.visible(sketch.surface.closest(mix(path[i], p, t))):
-                    best, line = d, e
+                if d < best:
+                    q = sketch.surface.closest(mix(path[i], p, t))
+                    if view.visible(q):
+                        best, line, snapped = d, e, q
             a = b
-    return None, line
+    return None, line, snapped if line else view.hit(xy)
+
+
+def pick(sketch, preview, view, xy):
+    return target(sketch, preview, view, xy)[:2]
 
 
 def region_at(sketch, view, xy, node, line):
@@ -138,7 +221,7 @@ class Gesture(object):
             self.mode = 'brush'
             self.move(view, xy)
             return
-        node, line = pick(s, self.ui.preview, view, xy)
+        node, line, self.hit = target(s, self.ui.preview, view, xy)
         if alt:
             if node is not None:
                 s.erase([node], [])
@@ -152,38 +235,48 @@ class Gesture(object):
             self.ui.paint()
             return
         self.anchor, self.node, self.line, self.ctrl = xy, node, line, ctrl
+        self.origin = view.hit(xy) if node is not None or line else None
         self.mode = 'pending'
 
     def move(self, view, xy):
         if self.mode == 'pending' and distance2(xy, self.anchor) >= 16:
-            if self.node is not None:
+            if self.node is not None or self.line:
+                s = self.ui.sketch
+                ids = {self.node} if self.node is not None else set(self.line)
+                if self.node in s.nodes or self.line in s.lines:
+                    ids.update(s.nodes)
+                    ids.update(i for e in s.lines for i in e)
+                self.initial = {i:s.points[i] for i in ids}
                 self.mode = 'drag'
-            elif not self.line:
+            else:
                 self.mode = 'box'
         if self.mode in ('drag', 'brush'):
             p = view.hit(xy)
             if p is not None:
                 s = self.ui.sketch
                 if self.mode == 'drag':
-                    s.move(self.node, p)
+                    offset = sub(p, self.origin or self.hit)
+                    s.move_many({i:s.surface.closest(add(q, offset)) for i,q in self.initial.items()})
                 else:
                     s.relax(p, self.ui.radius.value(), self.ui.power.value(), view.visible)
                 self.ui.paint()
+                if self.mode == 'brush':
+                    self.ui.hover(view, xy, False, True, False)
         elif self.mode == 'box':
             self.ui.box(view, self.anchor, xy)
 
     def release(self, view, xy):
         mode, self.mode = self.mode, None
         s = self.ui.sketch
-        if mode == 'drag':
+        if mode in ('drag','brush'):
             self.ui.refresh()
             return
         if mode not in ('pending', 'box'):
             return
-        if not self.ctrl:
-            s.nodes.clear()
-            s.lines.clear()
         if mode == 'box':
+            if not self.ctrl:
+                s.nodes.clear()
+                s.lines.clear()
             self.ui.box(None)
             x0, x1 = sorted((xy[0], self.anchor[0]))
             y0, y1 = sorted((xy[1], self.anchor[1]))
@@ -198,16 +291,16 @@ class Gesture(object):
             s.lines.update(e for e in lines if set(e) <= inside)
         elif not self.ctrl:
             node, line = self.node, self.line
-            key = region_at(s, view, xy, node, line) if not s.chain else None
-            p = view.hit(xy)
-            if key:
-                s.selected = {key}
-            if key and (self.ui.tabs.currentIndex() == 1 or (not node and not line)):
-                pass
+            if self.ui.tabs.currentIndex() == 1 and not s.chain:
+                key = region_at(s, view, xy, node, line)
+                if key:
+                    s.selected = {key}
             elif node is not None:
                 self.ui.added(s.append(node=node))
-            elif line and p is not None:
-                s.split(line, p)
-            elif p is not None:
-                s.append(p)
+            elif line:
+                self.ui.added(s.connect_edge(line, self.hit))
+            elif self.hit is not None:
+                s.append(self.hit)
+            s.nodes.clear()
+            s.lines.clear()
         self.ui.refresh()

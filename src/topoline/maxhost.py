@@ -3,6 +3,7 @@ from __future__ import division
 import ctypes as ct
 from pymxs import runtime as mx
 from .geometry import Problem, length, sub
+from .interaction import LARGE
 from .qt import W, C, Q
 try:
     import qtmax
@@ -80,6 +81,12 @@ class View(object):
         ray = mx.mapScreenToWorldRay(mx.Point2(*xy))
         return self.surface.ray(ray.pos, ray.dir)
 
+    def stamp(self):
+        tm = mx.getViewTM()
+        size = mx.getViewSize()
+        return (self.hwnd, size.x, size.y, mx.viewport.getFOV(),
+                xyz(tm.row1), xyz(tm.row2), xyz(tm.row3), xyz(tm.row4))
+
     def project(self, p):
         mx.gw.setTransform(mx.matrix3(1))
         pos = mx.gw.wTransPoint(mx.Point3(*p))
@@ -139,8 +146,9 @@ fn topoLineDraw = (
         for seg in cached[3] do gw.polyline seg false
         for p in cached[4] do (
             local screenPos = gw.wTransPoint p
-            for dy = -4 to 4 do (
-                local dx = floor (sqrt (17-dy*dy))
+            local rad = layer[5]
+            for dy = (-rad) to rad do (
+                local dx = floor (sqrt (rad*rad+1-dy*dy))
                 gw.wPolyline #([screenPos.x-dx,screenPos.y+dy,0],[screenPos.x+dx+1,screenPos.y+dy,0]) false
             )
         )
@@ -263,7 +271,8 @@ class Host(object):
                 layer = old[2]
             else:
                 lines = array(array(mx.Point3(*p) for p in path) for path in paths)
-                layer = mx.Array(mx.Color(*color), lines, array(mx.Point3(*p) for p in dots), mx.Array())
+                layer = mx.Array(mx.Color(*color), lines, array(mx.Point3(*p) for p in dots),
+                                 mx.Array(), 7 if color in LARGE else 4)
             cache[key] = paths, dots, layer
             layers.append(layer)
         self.cache = cache
@@ -274,6 +283,10 @@ class Host(object):
 # Max 2020 uses native child HWNDs, outside the Qt event hierarchy.
 HWND, UINT, WORD, SIGNED = ct.c_void_p, ct.c_uint, ct.c_size_t, ct.c_ssize_t
 PROC = ct.WINFUNCTYPE(SIGNED, HWND, UINT, WORD, SIGNED, WORD, WORD)
+
+
+class Track(ct.Structure):
+    _fields_ = [('size', UINT), ('flags', UINT), ('hwnd', HWND), ('timeout', UINT)]
 
 
 class Listener(object):
@@ -288,6 +301,8 @@ class Listener(object):
         a.DefSubclassProc.restype = SIGNED
         u.GetKeyState.restype = ct.c_short
         u.ClientToScreen.argtypes = [HWND, ct.POINTER(ct.c_long)]
+        u.WindowFromPoint.argtypes = [ct.c_longlong]
+        u.WindowFromPoint.restype = HWND
         for f in (u.SetFocus, u.SetCapture, u.GetCapture):
             f.restype = HWND
             f.argtypes = [] if f == u.GetCapture else [HWND]
@@ -297,6 +312,7 @@ class Listener(object):
         self.accels = ui.host.accelerators
         self.attached = False
         self.skip_up = None
+        self.tracked = None
 
     def attach(self):
         self.attached = True
@@ -379,6 +395,9 @@ class Listener(object):
         return self.api.DefSubclassProc(hwnd, msg, w, l)
 
     def event(self, hwnd, msg, w, l):
+        if msg in (8, 0x2a3) and self.tracked == hwnd:
+            self.tracked = None
+            self.ui.clear_hover()
         if msg in (0x100, 0x101):
             ctrl = self.user.GetKeyState(17) < 0
             shift = self.user.GetKeyState(16) < 0
@@ -394,6 +413,19 @@ class Listener(object):
         if not 0x200 <= msg <= 0x206:
             return False
         xy = ct.c_short(l & 0xffff).value, ct.c_short(l >> 16).value
+        if msg == 0x200 and not self.active:
+            if w & 19 or mx.viewport.activeViewport != self.views[hwnd]:
+                self.ui.clear_hover()
+            else:
+                pt = ct.c_longlong()
+                if (self.tracked != hwnd and self.user.GetCursorPos(ct.byref(pt))
+                        and self.user.WindowFromPoint(pt) == hwnd):
+                    track = Track(ct.sizeof(Track), 2, hwnd, 0)
+                    if self.user.TrackMouseEvent(ct.byref(track)):
+                        self.tracked = hwnd
+                view = View(hwnd, self.ui.sketch.surface, self.user)
+                self.ui.hover(view, xy, bool(w&8), bool(w&4), self.user.GetKeyState(18)<0)
+            return False
         if msg in (0x203, 0x206):
             self.skip_up = msg-1
             return True
@@ -403,6 +435,9 @@ class Listener(object):
         if msg in (0x201, 0x204):
             self.skip_up = None
             if self.active:
+                if msg == 0x204:
+                    self.skip_up = 0x205
+                    self.ui.safe(self.ui.cancel_gesture)
                 return True
             if mx.viewport.activeViewport != self.views[hwnd]:
                 mx.viewport.activeViewport = self.views[hwnd]

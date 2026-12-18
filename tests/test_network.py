@@ -52,6 +52,23 @@ class GuideNetwork(unittest.TestCase):
         self.assertEqual(3,len(s.regions))
         self.assertFalse(s.chain)
 
+    def test_shared_guide_split_move_and_lock(self):
+        s = self.s
+        right = draw(s,[2,(4,0),(4,2),3])
+        other = rect(s,6.)
+        old = other.grid
+        i = s.split((2,3),(2.,1.,0.))
+        self.assertTrue(all(i in r.loop for r in (self.r,right)))
+        left_grid, right_grid = self.r.grid, right.grid
+        s.move(i,(2.,1.2,0.))
+        self.assertIsNot(self.r.grid,left_grid)
+        self.assertIsNot(right.grid,right_grid)
+        self.assertIs(other.grid,old)
+        right.locked = True
+        before = clone(s)
+        self.assertRaises(Problem,s.move_many,{1:(-.1,0.,0.),i:(2.,1.1,0.)})
+        self.assertTrue(same(s,before))
+
     def test_join_edge_and_split_existing_face(self):
         s = self.s
         draw(s,[2,(4,0),(4,1)])

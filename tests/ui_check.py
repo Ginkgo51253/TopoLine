@@ -46,6 +46,21 @@ def run():
         click(*xy)
     p.key('finish')
     assert len(p.sketch.regions) == 1, repr(p.logs)
+    click(0,0)
+    count = len(p.history.past)
+    before = p.sketch.output()
+    p.hover(view, (-20,20), False,False,False)
+    p.draw_hover()
+    assert p.preview.extra and len(p.history.past) == count
+    p.pointer('press',view,(0,0),False,False,False,False)
+    p.pointer('move',view,(-25,5))
+    assert p.sketch.output() != before
+    p.pointer('press',view,(-25,5),False,False,False,True)
+    p.pointer('release',view,(-25,5))
+    assert p.sketch.output() == before and len(p.history.past) == count
+    assert p.sketch.chain == [1]
+    p.undo.click()
+    assert not p.sketch.chain
     p.table.item(0,1).setText('Lid')
     p.table.item(0,3).setCheckState(Q.Unchecked)
     assert not p.sketch.regions['A1'].visible
