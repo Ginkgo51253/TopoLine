@@ -195,9 +195,11 @@ class Sketch(object):
             r.grid = grid
 
     def relax(self, center, percent, strength, visible):
-        for r in self.regions.values():
-            if r.visible and not r.locked:
-                r.grid = r.grid.relax(self.surface, center, self.surface.size*percent/100, strength, visible)
+        radius = self.surface.size*percent/100
+        changes = [(r, r.grid.relax(self.surface, center, radius, strength, visible))
+                   for r in self.regions.values() if r.visible and not r.locked]
+        for r, grid in changes:
+            r.grid = grid
 
     def remove(self):
         for r in self.chosen():

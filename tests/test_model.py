@@ -74,6 +74,19 @@ class Editing(unittest.TestCase):
         self.assertEqual(2, len(s.regions))
         self.assertEqual(8, len(s.edges))
 
+    def test_failed_second_patch_preserves_first(self):
+        s = self.s
+        other = s.mirror(0)[0]
+        first = self.r.grid
+
+        def reject(*args):
+            raise Problem('project')
+
+        other.grid.relax = reject
+        self.assertRaises(Problem, s.relax, square[0], 10, .3, lambda p: True)
+        self.assertIs(self.r.grid, first)
+        self.assertEqual(first.version, 0)
+
 
 if __name__ == '__main__':
     unittest.main()
