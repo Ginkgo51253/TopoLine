@@ -249,6 +249,7 @@ def check():
         p.host.read()
         raise AssertionError('missing selection')
     setup(False)
+    pristine = original()
     p.switch()
     assert p.editing, repr(p.logs)
     activate()
@@ -327,11 +328,13 @@ def check():
     invalid_selection()
     depth()
     note('Depth and picking OK')
+    assert pristine == original()
     key(Q.Key_Escape)
     assert not p.editing
     clean()
     discard()
     setup(True)
+    pristine = original()
     p.load()
     p.switch()
     activate()
@@ -354,6 +357,9 @@ def check():
     assert total() == 1, repr(p.logs)
     p.redo.click()
     assert total() == 2
+    assert original() == pristine
+    note('source vertices and polygon indices unchanged')
+    conflict()
     p.toggle.click()
     p.close()
     clean()

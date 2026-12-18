@@ -338,6 +338,7 @@ class Host(C.QObject):
             if alt and pick(self.ui.sketch, self.ui.preview, view, xy)[0] is None:
                 return False
             if t == E.MouseButtonDblClick:
+                self.capture = view
                 event.accept()
                 return True
             self.capture = view

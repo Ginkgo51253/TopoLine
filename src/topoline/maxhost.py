@@ -296,6 +296,7 @@ class Listener(object):
         self.timer.timeout.connect(self.scan)
         self.accels = ui.host.accelerators
         self.attached = False
+        self.skip_up = None
 
     def attach(self):
         self.attached = True
@@ -394,8 +395,13 @@ class Listener(object):
             return False
         xy = ct.c_short(l & 0xffff).value, ct.c_short(l >> 16).value
         if msg in (0x203, 0x206):
+            self.skip_up = msg-1
+            return True
+        if msg == self.skip_up:
+            self.skip_up = None
             return True
         if msg in (0x201, 0x204):
+            self.skip_up = None
             if self.active:
                 return True
             if mx.viewport.activeViewport != self.views[hwnd]:

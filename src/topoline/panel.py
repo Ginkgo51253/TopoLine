@@ -355,8 +355,10 @@ class Panel(W.QWidget):
     def choose(self):
         if self.sync or not self.sketch:
             return
+        before = self.frame()
         self.sketch.selected = {self.table.item(index.row(), 0).text()
                                 for index in self.table.selectionModel().selectedRows()}
+        self.remember(before)
         self.safe(self.paint)
 
     def cell(self, item):

@@ -66,13 +66,53 @@ def additional(h):
     assert len(p.sketch.points) == 3 and total() == 1
     p.undo.click()
     assert len(p.sketch.points) == 4
+    if is_maya:
+        click(-h,-h,Q.AltModifier)
+    else:
+        # Keep global keyboard state untouched while exercising the Alt gesture.
+        xy = center[0]-h,center[1]-h
+        p.pointer('press',view,xy,False,False,True,False)
+        p.pointer('release',view,xy)
+    assert len(p.sketch.points) == 3 and len(p.sketch.edges) == 3
+    p.undo.click()
+    assert len(p.sketch.points) == 4
     drag((-h-15,-h-12),(h+15,h+12))
     assert len(p.sketch.nodes) == 4
     key(Q.Key_Delete)
     assert not p.sketch.points
     p.undo.click()
     assert len(p.sketch.points) == 4
-    note('mirror, tab, viewport selection, box, Ctrl, Delete, params OK')
+    note('mirror, tab, viewport selection, box, Ctrl, Alt, Delete, params OK')
+
+
+def original():
+    if is_maya:
+        obj = om.MSelectionList().add(source).getDagPath(0)
+        if obj.node().hasFn(om.MFn.kTransform):
+            obj.extendToShape()
+        mesh = om.MFnMesh(obj)
+        return (tuple((v.x,v.y,v.z) for v in mesh.getPoints(om.MSpace.kWorld)),
+                tuple(mesh.getVertices()[0]),tuple(mesh.getVertices()[1]))
+    result = rt.execute("""(fn topoTestState obj = in coordsys world (
+        #(polyop.getVerts obj #all, polyop.getFacesVerts obj #all)
+    ))""")(source)
+    return (tuple((v.x,v.y,v.z) for v in result[0]),tuple(tuple(f) for f in result[1]))
+
+
+def conflict():
+    # The test owns both the original output and its same-name replacement.
+    name = p.history.past[-1][2].name
+    if is_maya:
+        mc.delete(name)
+        new = mc.polyCube(name=name, ch=False)[0]
+        assert new == name
+    else:
+        rt.delete(rt.getNodeByName(name))
+        new = rt.box(name=name)
+    p.undo.click()
+    assert p.logs[-1][0] == 'conflict' and total() == 2
+    assert mc.objExists(new) if is_maya else rt.isValidNode(new)
+    note('same-name replacement protected')
 
 
 def endurance():
