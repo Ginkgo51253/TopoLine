@@ -3,6 +3,8 @@ from __future__ import division
 from collections import defaultdict, OrderedDict
 
 from .geometry import Problem, build, edge, pairs, Grid, sub, length
+from .network import enclosed, guide_paths, crossings
+from .history import clone
 
 
 def boundary(loop):
@@ -27,6 +29,7 @@ class Sketch(object):
         self.regions = OrderedDict()
         self.selected, self.nodes, self.lines = set(), set(), set()
         self.serial = self.point_id = 0
+        self._paths = {}
 
     def new_point(self, p):
         self.point_id += 1
@@ -37,10 +40,15 @@ class Sketch(object):
         if node is None:
             node = self.new_point(p)
             self.fresh.add(node)
-        elif node in self.chain:
+        elif self.chain:
+            if node == self.chain[-1]:
+                return
             if node == self.chain[0] and len(self.chain) >= 3:
                 return self.finish()
-            return
+            if edge(self.chain[-1], node) not in self.edges:
+                return self._complete(self.chain+[node])
+            if node in self.chain:
+                return
         self.chain.append(node)
 
     def back(self):
@@ -83,17 +91,66 @@ class Sketch(object):
         return build([data[i] for i in loop], self.surface, settings or self.settings)
 
     def finish(self):
-        result = None
         if len(self.chain) >= 3:
-            if any(boundary(self.chain) == boundary(r.loop) for r in self.regions.values()):
-                raise Problem('duplicate')
-            result = self._add(self.chain, self.mesh(self.chain))
-            self.selected = {result.key}
-        elif self.chain:
-            self.edges = self.all_edges()
+            return self._complete(self.chain+[self.chain[0]])
+        self.edges = self.all_edges()
+        self._end()
+
+    def _end(self):
         self.chain, self.fresh = [], set()
         self.nodes.clear()
         self.lines.clear()
+
+    def paths(self, lines):
+        self._paths = guide_paths(self.surface, self.points, lines, self._paths)
+        return self._paths
+
+    def _complete(self, route):
+        stroke = [edge(a,b) for a,b in zip(route, route[1:])]
+        fresh = [e for e in stroke if e not in self.edges]
+        outlines = {frozenset(boundary(r.loop)): r for r in self.regions.values()}
+        explicit = route[0] == route[-1]
+        if not fresh and explicit:
+            if frozenset(stroke) in outlines:
+                raise Problem('duplicate')
+            loops = [route[:-1]]
+        else:
+            visible = self.visible()[1].union(stroke)
+            if crossings(self.paths(visible), self.surface.size, set(fresh)):
+                raise Problem('crossing')
+            loops = enclosed(self.points, visible, self.surface, fresh[-1]) if fresh else []
+            loops = [loop for loop in loops if frozenset(boundary(loop)) not in outlines]
+            if explicit and not loops:
+                raise Problem('outline')
+        # A new chord inside an existing face replaces it with the two children.
+        # No other face, including a previously deleted outline, is regenerated.
+        parent = None
+        if len(loops) == 2:
+            parent = outlines.get(frozenset(boundary(loops[0]) ^ boundary(loops[1])))
+            if parent and parent.locked:
+                raise Problem('locked')
+        grids = [self.mesh(loop) for loop in loops]
+        self.edges.update(stroke)
+        result = None
+        if parent:
+            parent.loop, parent.grid = loops.pop(0), grids.pop(0)
+        for loop, grid in zip(loops, grids):
+            result = self._add(loop, grid)
+        if result:
+            self.selected = {result.key}
+        self._end()
+        return result
+
+    def connect_edge(self, line, p):
+        # Split, connect and remesh on an isolated draft. A failed last
+        # segment must not leave a split edge or a partial history step.
+        draft = clone(self)
+        node = draft.split(line, p)
+        if self.chain and self.chain[-1] in line:
+            result = None
+        else:
+            result = draft.append(node=node)
+        self.__dict__.update(draft.__dict__)
         return result
 
     def chosen(self, locked=False):
@@ -110,10 +167,14 @@ class Sketch(object):
                 raise Problem('locked')
 
     def move(self, node, p):
-        self.check({node}, set())
+        self.move_many({node:p})
+
+    def move_many(self, updates):
+        ids = set(updates)
+        self.check(ids, set())
         points = self.points.copy()
-        points[node] = p
-        grids = [(r, self.mesh(r.loop, points)) for r in self.regions.values() if node in r.loop]
+        points.update(updates)
+        grids = [(r, self.mesh(r.loop, points)) for r in self.regions.values() if ids.intersection(r.loop)]
         self.points = points
         for r, grid in grids:
             r.grid = grid

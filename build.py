@@ -9,7 +9,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parent
 DEST = ROOT/'交付物'
 DEST.mkdir(exist_ok=True)
-COMMON = ['geometry', 'model', 'history', 'interaction', 'qt', 'labels', 'panel']
+COMMON = ['geometry', 'network', 'history', 'model', 'interaction', 'qt', 'labels', 'panel']
 
 
 def bundle(host):
@@ -17,7 +17,7 @@ def bundle(host):
         '# -*- coding: utf-8 -*-',
         'def _topoline_open():',
         '    import sys, types',
-        '    name = "_topoline_1"',
+        '    name = "_topoline_2"',
         '    existing = sys.modules.get(name)',
         '    if existing and hasattr(existing, "%s"):' % host,
         '        return existing.panel.show(existing.%s.Host())' % host,

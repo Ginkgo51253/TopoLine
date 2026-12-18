@@ -146,7 +146,7 @@ else:
         global source
         if complex_model:
             points, tris = load_obj()
-            array = sys.modules['_topoline_1.maxhost'].array
+            array = sys.modules['_topoline_2.maxhost'].array
             source = rt.mesh(vertices=array(rt.point3(*v) for v in points),
                              faces=array(rt.point3(a+1,b+1,c+1) for a,b,c in tris))
         else:
@@ -166,7 +166,7 @@ else:
         center = int(size.x/2), int(size.y/2)
         span = int(min(size.x,size.y)*.12)
         assert hwnd in p.host.listener.views
-        view = sys.modules['_topoline_1.maxhost'].View(hwnd,p.sketch.surface,user)
+        view = sys.modules['_topoline_2.maxhost'].View(hwnd,p.sketch.surface,user)
         note('view '+repr((center,span,view.hit(center))))
 
     def mouse(kind,x,y,mod=Q.NoModifier,button=Q.LeftButton):

@@ -9,6 +9,7 @@ def clone(sketch):
     if sketch is None:
         return None
     other = copy(sketch)
+    other._paths = {}
     for name in ('points', 'edges', 'chain', 'fresh', 'nodes', 'lines', 'selected'):
         setattr(other, name, copy(getattr(sketch, name)))
     other.regions = sketch.regions.copy()

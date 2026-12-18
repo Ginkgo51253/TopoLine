@@ -39,6 +39,7 @@ TEXT = {
     'fold': ('投影后面片折叠，请调整边界或缩小区域。', 'Projection folded a quad. Adjust the outline or use a smaller region.'),
     'dense': ('单区网格过密，请降低分段。', 'Too many faces in one region. Reduce segments.'),
     'duplicate': ('此边界已成区。', 'This boundary already has a region.'),
+    'crossing': ('引导线交叉，请调整粉色线段后再连接。', 'Guides cross. Adjust the pink segments before connecting.'),
     'select': ('请先选择区域。', 'Select a region first.'),
     'locked': ('区域已锁定，请先解锁。', 'The region is locked. Unlock it first.'),
     'adjacent': ('请选择共边且外围成单环的多个区域。', 'Select adjacent regions with one outer loop.'),
