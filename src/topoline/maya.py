@@ -6,11 +6,28 @@ import maya.api.OpenMaya as om
 import maya.api.OpenMayaUI as apiui
 from maya.OpenMayaUI import MQtUtil
 from .geometry import Problem, sub, length, add
-from .qt import C, Q, W, wrapInstance, isValid, shortcut
+from .interaction import pick
+from .qt import C, Q, W, shortcut
+try:
+    from shiboken6 import wrapInstance, isValid
+except ImportError:
+    from shiboken2 import wrapInstance, isValid
 
 
 def xyz(p):
     return p.x, p.y, p.z
+
+
+def highlight(panel, enabled):
+    # A display change must never cover the generated mesh's undo chunk.
+    state = cmds.undoInfo(query=True, state=True)
+    try:
+        if state:
+            cmds.undoInfo(stateWithoutFlush=False)
+        cmds.modelEditor(panel, e=True, selectionHiliteDisplay=enabled)
+    finally:
+        if state:
+            cmds.undoInfo(stateWithoutFlush=True)
 
 
 def selected():
@@ -122,7 +139,7 @@ def delete_temp(handle):
 
 
 class Lines(object):
-    """Unselectable unsaved world curves. Viewport 2.0 performs depth testing."""
+    """Unsaved world curves. Viewport 2.0 performs depth testing."""
     def __init__(self):
         fn = om.MFnTransform()
         self.node = om.MObjectHandle(fn.create())
@@ -131,7 +148,6 @@ class Lines(object):
         fn.setDoNotWrite(True)
         fn.findPlug('hiddenInOutliner', False).setBool(True)
         fn.findPlug('overrideEnabled', False).setBool(True)
-        fn.findPlug('overrideDisplayType', False).setInt(2)
         fn.findPlug('overrideRGBColors', False).setBool(True)
         self.fn, self.color = fn, None
 
@@ -209,6 +225,7 @@ class Host(C.QObject):
     def __init__(self):
         C.QObject.__init__(self)
         self.layers = []
+        self.hilite = {}
         self.ui = self.capture = None
         self.timer = C.QTimer(self)
         self.timer.timeout.connect(self.check)
@@ -229,6 +246,10 @@ class Host(C.QObject):
         self.ui = ui
         if not list(self.views()):
             raise Problem('view')
+        for panel in cmds.getPanel(type='modelPanel'):
+            if cmds.modelEditor(panel, exists=True):
+                self.hilite[panel] = cmds.modelEditor(panel, q=True, selectionHiliteDisplay=True)
+                highlight(panel, False)
         W.QApplication.instance().installEventFilter(self)
         self.timer.start(350)
 
@@ -241,12 +262,18 @@ class Host(C.QObject):
         W.QApplication.instance().removeEventFilter(self)
         self.timer.stop()
         self.ui = self.capture = None
-        while self.layers:
-            delete_temp(self.layers.pop().node)
-        cmds.refresh(force=True)
+        try:
+            while self.layers:
+                delete_temp(self.layers.pop().node)
+        finally:
+            for panel, flag in self.hilite.items():
+                if cmds.modelEditor(panel, exists=True):
+                    highlight(panel, flag)
+            self.hilite.clear()
+            cmds.refresh(force=True)
 
     def draw(self, groups):
-        radius = self.ui.sketch.surface.size*.004
+        radius = self.ui.sketch.surface.size*.006
         for i, (color, paths, dots) in enumerate(groups):
             if i == len(self.layers):
                 self.layers.append(Lines())
@@ -308,6 +335,11 @@ class Host(C.QObject):
         local = view.widget.mapFromGlobal(pos)
         xy = local.x(), local.y()
         if t in (E.MouseButtonPress, E.MouseButtonDblClick):
+            if alt and pick(self.ui.sketch, self.ui.preview, view, xy)[0] is None:
+                return False
+            if t == E.MouseButtonDblClick:
+                event.accept()
+                return True
             self.capture = view
             view.widget.setFocus()
             self.ui.pointer('press', view, xy, ctrl, shift, alt, event.button() == Q.RightButton)

@@ -1,10 +1,8 @@
 # -*- coding: utf-8 -*-
 try:
     from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
-    from shiboken6 import wrapInstance, isValid
 except ImportError:
     from PySide2 import QtCore as C, QtGui as G, QtWidgets as W
-    from shiboken2 import wrapInstance, isValid
 
 Q = C.Qt
 

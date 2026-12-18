@@ -23,7 +23,7 @@ class Panel(W.QWidget):
         self.labels = []
         self.setObjectName('TopoLine')
         self.setStyleSheet("""
-        #TopoLine, #TopoLine * {font-size:12px;}
+        #TopoLine, #TopoLine * {font-family:"Microsoft YaHei UI"; font-size:12px;}
         QWidget#TopoLine { background:#282c32; }
         #TopoLine QLabel { color:#e1e6ed; }
         #TopoLine QLabel#brand {font-size:14px; font-weight:bold;}
@@ -110,7 +110,16 @@ class Panel(W.QWidget):
         self.language.currentIndexChanged.connect(self.translate)
         self.translate(0)
         self.log('hint')
-        self.resize(322, 388)
+        self.tabs.setSizePolicy(W.QSizePolicy.Expanding, W.QSizePolicy.Ignored)
+        self.tabs.currentChanged.connect(self.fit_page)
+        self.resize(322, 316)
+        self.fit_page(0)
+
+    def fit_page(self, index):
+        height = 316 if index == 0 else 377
+        self.tabs.setMinimumHeight(154 if index == 0 else 213)
+        if self.height() <= 388:
+            self.resize(self.width(), height)
 
     def label(self, key):
         obj = W.QLabel()
@@ -314,7 +323,7 @@ class Panel(W.QWidget):
     def refresh(self):
         s = self.sketch
         name = s.surface.name if s else self.t('none')
-        self.model.setText(name)
+        self.model.setText(self.model.fontMetrics().elidedText(name, Q.ElideMiddle, max(100,self.model.width())))
         self.model.setToolTip(name)
         self.buttons()
         table = self.table
