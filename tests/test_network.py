@@ -120,6 +120,13 @@ class GuideNetwork(unittest.TestCase):
         lines[(3,4)] = [(0,1,0),(.5,.5,0),(1,0,0)]
         self.assertEqual(set(lines),crossings(lines,10))
 
+    def test_crossing_cannot_be_committed_as_an_open_stroke(self):
+        s = self.s
+        draw(s,[(-1,1),(3,1)])
+        before = clone(s)
+        self.assertRaises(Problem,s.finish)
+        self.assertTrue(same(before,s))
+
     def test_no_revival_or_outer_loop(self):
         s = self.s
         rect(s,4.)

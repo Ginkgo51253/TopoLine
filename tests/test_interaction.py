@@ -101,3 +101,25 @@ class Interaction(unittest.TestCase):
         self.assertAlmostEqual(.2,s.points[2][1])
         self.assertEqual(4,len(s.points))
         self.assertFalse(s.chain)
+
+    def test_hover_projection_cache_and_camera_change(self):
+        for p in square+[square[0]]:
+            self.click(self.view.project(p))
+        class Camera(View):
+            x = calls = 0
+
+            def stamp(self):
+                return self.x
+
+            def project(self,p):
+                self.calls += 1
+                return (p[0]*100+self.x,p[1]*100)
+        v = Camera()
+        self.assertEqual((1,None),pick(self.sketch,self.preview,v,(0,0)))
+        n = v.calls
+        for x in range(10,160):
+            self.assertEqual((None,(1,2)),pick(self.sketch,self.preview,v,(x,3)))
+        self.assertEqual(n,v.calls)
+        v.x = -130
+        self.assertEqual((1,None),pick(self.sketch,self.preview,v,(-130,0)))
+        self.assertGreater(v.calls,n)

@@ -3,7 +3,7 @@ from __future__ import unicode_literals
 from collections import deque
 from .qt import Q, C, W, shortcut
 from .model import Sketch
-from .interaction import Gesture, Preview
+from .interaction import Gesture, Preview, FOCUS, ring
 from .geometry import Problem
 from .history import History, Frame
 from .labels import TEXT, KEYS
@@ -325,10 +325,15 @@ class Panel(W.QWidget):
             self.buttons()
             self.log('stopped')
 
-    def paint(self):
+    def paint(self, brush=None):
         if self.editing:
             self.clear_hover(False)
-            self.host.draw(self.preview.groups())
+            groups = self.preview.groups()
+            if brush is not None:
+                path = ring(self.sketch.surface, brush, self.radius.value())
+                self.preview.extra = [(FOCUS,[path],[])]
+                groups = groups+self.preview.extra
+            self.host.draw(groups)
 
     def hover(self, view, xy, ctrl, shift, alt):
         if self.editing:

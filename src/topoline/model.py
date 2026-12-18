@@ -116,6 +116,10 @@ class Sketch(object):
     def finish(self):
         if len(self.chain) >= 3:
             return self._complete(self.chain+[self.chain[0]])
+        if len(self.chain) == 2:
+            stroke = {edge(*self.chain)}-self.edges
+            if stroke and crossings(self.paths(self.visible()[1]), self.surface.size, stroke):
+                raise Problem('crossing')
         self.edges = self.all_edges()
         self._end()
 

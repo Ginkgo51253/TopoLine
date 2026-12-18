@@ -2,8 +2,9 @@
 from __future__ import division
 from math import cos, sin, pi
 from collections import defaultdict
+from itertools import chain
 from .network import drape, crossings, bounds, overlaps
-from .geometry import sub, add, mul, unit, cross, mix, pairs, orient, edge
+from .geometry import sub, add, mul, unit, cross, mix, pairs, orient, edge, Problem
 from .model import boundary
 
 TEAL = (49, 214, 188)
@@ -122,14 +123,15 @@ class Preview(object):
         end = line[0] if line else node
         closing = end is not None and self.reaches(start, end)
         color = CLOSE if closing else YELLOW
-        if node is not None and edge(start,node) in self.guides or line and start in line:
+        if (node is not None and edge(start,node) in self.guides) or (line and start in line):
             return [(FOCUS, marker, [p])]
         key = (start, node if node is not None else -1)
         box = bounds(route)
         candidates = {e:path for e,path in self.guides.items() if e != line and
                       overlaps(box, self.boxes[e], s.surface.size*1.e-5)}
         candidates[key] = route
-        if self.bad or crossings(candidates, s.surface.size, {key}):
+        if (any(edge(a,b) in self.bad for a,b in zip(s.chain,s.chain[1:])) or
+                crossings(candidates, s.surface.size, {key})):
             color = PINK
         return [(color, [route]+marker, [p])]
 
@@ -145,39 +147,70 @@ def nearest(xy, a, b):
     return distance2(xy, (a[0]+u*t, a[1]+v*t)), t
 
 
+class Screen(object):
+    """Spatial index for the current view. No host projection calls on cache hits."""
+    def __init__(self, sketch, preview, view):
+        self.nodes, self.segments = defaultdict(list), defaultdict(list)
+        self.long = []
+        screen = {}
+
+        def project(p):
+            if p not in screen:
+                screen[p] = view.project(p)
+            return screen[p]
+
+        for i in preview.nodes:
+            pos = project(sketch.points[i])
+            if pos:
+                self.nodes[self.cell(pos)].append((i,pos))
+        for line,path in preview.guides.items():
+            a = project(path[0])
+            for p,q in zip(path,path[1:]):
+                b = project(q)
+                if a and b:
+                    x0,y0 = self.cell(a)
+                    x1,y1 = self.cell(b)
+                    item = line,p,q,a,b
+                    if (abs(x0-x1)+1)*(abs(y0-y1)+1) > 48:
+                        self.long.append(item)
+                    else:
+                        for x in range(min(x0,x1),max(x0,x1)+1):
+                            for y in range(min(y0,y1),max(y0,y1)+1):
+                                self.segments[x,y].append(item)
+                a = b
+
+    @staticmethod
+    def cell(xy):
+        return int(xy[0]//32), int(xy[1]//32)
+
+    def nearby(self, xy, index):
+        x,y = self.cell(xy)
+        for u in range(x-1,x+2):
+            for v in range(y-1,y+2):
+                for item in index.get((u,v),()):
+                    yield item
+
+
 def target(sketch, preview, view, xy):
-    # Keep projections only while the viewport and the sketch stay unchanged.
-    stamp = view.stamp() if hasattr(view, 'stamp') else None
+    stamp = view.stamp() if hasattr(view,'stamp') else None
     if stamp is None or stamp != preview.stamp:
+        preview.screen = Screen(sketch,preview,view)
         preview.stamp = stamp
-        preview.screen = {}
     screen = preview.screen
-
-    def project(p):
-        if p not in screen:
-            screen[p] = view.project(p)
-        return screen[p]
-
     best, node = 81., None
-    for i in preview.nodes:
-        p = sketch.points[i]
-        pos = project(p)
-        if pos and distance2(xy, pos) < best and view.visible(p):
-            best, node = distance2(xy, pos), i
+    for i,pos in screen.nearby(xy,screen.nodes):
+        d = distance2(xy,pos)
+        if d < best and view.visible(sketch.points[i]):
+            best, node = d, i
     if node is not None:
         return node, None, sketch.points[node]
     best, line, snapped = 36., None, None
-    for e, path in preview.guides.items():
-        a = project(path[0])
-        for i, p in enumerate(path[1:]):
-            b = project(p)
-            if a and b:
-                d, t = nearest(xy, a, b)
-                if d < best:
-                    q = sketch.surface.closest(mix(path[i], p, t))
-                    if view.visible(q):
-                        best, line, snapped = d, e, q
-            a = b
+    for e,p,q,a,b in chain(screen.nearby(xy,screen.segments), screen.long):
+        d,t = nearest(xy,a,b)
+        if d < best:
+            hit = sketch.surface.closest(mix(p,q,t))
+            if view.visible(hit):
+                best, line, snapped = d,e,hit
     return None, line, snapped if line else view.hit(xy)
 
 
@@ -214,6 +247,7 @@ class Gesture(object):
     def press(self, view, xy, ctrl, shift, alt, right):
         s = self.ui.sketch
         self.mode = None
+        self.invalid = None
         if right:
             self.ui.finish()
             return
@@ -256,19 +290,31 @@ class Gesture(object):
                 s = self.ui.sketch
                 if self.mode == 'drag':
                     offset = sub(p, self.origin or self.hit)
-                    s.move_many({i:s.surface.closest(add(q, offset)) for i,q in self.initial.items()})
+                    try:
+                        s.move_many({i:s.surface.closest(add(q, offset)) for i,q in self.initial.items()})
+                    except Problem as exc:
+                        self.invalid = exc.args[0]
+                        return
+                    self.invalid = None
+                    self.ui.paint()
                 else:
                     s.relax(p, self.ui.radius.value(), self.ui.power.value(), view.visible)
-                self.ui.paint()
-                if self.mode == 'brush':
-                    self.ui.hover(view, xy, False, True, False)
+                    self.ui.paint(p)
         elif self.mode == 'box':
             self.ui.box(view, self.anchor, xy)
 
     def release(self, view, xy):
         mode, self.mode = self.mode, None
         s = self.ui.sketch
-        if mode in ('drag','brush'):
+        if mode == 'drag':
+            if any(i in self.initial for e in self.ui.preview.bad for i in e):
+                self.invalid = 'crossing'
+            if self.invalid:
+                self.ui.cancel_gesture()
+                raise Problem(self.invalid)
+            self.ui.refresh()
+            return
+        if mode == 'brush':
             self.ui.refresh()
             return
         if mode not in ('pending', 'box'):

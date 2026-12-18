@@ -61,6 +61,18 @@ def run():
     assert p.sketch.chain == [1]
     p.undo.click()
     assert not p.sketch.chain
+    count = len(p.history.past)
+    p.pointer('press',view,(0,0),False,False,False,False)
+    p.pointer('move',view,(-10,0))
+    p.pointer('move',view,(100,100))
+    p.pointer('release',view,(100,100))
+    assert len(p.history.past) == count and p.sketch.output() == before
+    p.pointer('press',view,(0,0),False,True,False,False)
+    p.pointer('move',view,(1,0))
+    assert len(p.preview.extra[0][1][0]) == 33
+    p.pointer('press',view,(1,0),False,True,False,True)
+    p.pointer('release',view,(1,0))
+    assert len(p.history.past) == count and p.sketch.output() == before
     p.table.item(0,1).setText('Lid')
     p.table.item(0,3).setCheckState(Q.Unchecked)
     assert not p.sketch.regions['A1'].visible

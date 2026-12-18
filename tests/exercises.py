@@ -125,6 +125,23 @@ def interactions(h):
     p.undo.click()
     assert p.sketch.points == saved
     note('group drag, cancel, hover, edge-to-edge split, undo/redo OK')
+    click(h,-h)
+    click(2*h,-h)
+    click(2*h,0)
+    tip = hover(h-3,0,'CLOSE')
+    click(h-3,0)
+    assert len(p.sketch.regions) == 2 and not p.sketch.chain, repr(p.logs)
+    assert p.sketch.points[p.sketch.point_id] == tip
+    assert len(p.sketch.regions['A1'].loop) == 5
+    joined = p.sketch.output()
+    p.undo.click()
+    assert len(p.sketch.chain) == 3 and len(p.sketch.regions['A1'].loop) == 4
+    p.redo.click()
+    assert joined == p.sketch.output()
+    for _ in range(4):
+        p.undo.click()
+    assert p.sketch.points == saved and count == len(p.history.past)
+    note('point-to-edge, shared insertion, one-step undo/redo OK')
 
 
 def curved_join(h):
