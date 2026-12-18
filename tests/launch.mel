@@ -1,0 +1,4 @@
+// Dedicated empty process only. Tests run after Viewport 2.0 initializes.
+if (`getenv "TOPOLINE_RUN"` != "") {
+    evalDeferred -lowestPriority "python(\"import os; execfile(os.path.join(os.environ['TOPOLINE_RUN'],'tests','workflow.py'))\")";
+}
