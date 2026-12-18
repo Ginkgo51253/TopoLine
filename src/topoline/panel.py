@@ -23,17 +23,18 @@ class Panel(W.QWidget):
         self.labels = []
         self.setObjectName('TopoLine')
         self.setStyleSheet("""
+        #TopoLine, #TopoLine * {font-size:12px;}
         QWidget#TopoLine { background:#282c32; }
         #TopoLine QLabel { color:#e1e6ed; }
-        #brand {font-size:16px; font-weight:bold;}
+        #TopoLine QLabel#brand {font-size:14px; font-weight:bold;}
         #TopoLine QPushButton, #TopoLine QComboBox, #TopoLine QAbstractSpinBox {
-            border:1px solid #515861; border-radius:4px; min-height:24px;
-            color:#eef2f5; background:#383e46; padding:0 6px;}
+            border:1px solid #515861; border-radius:4px; min-height:20px;
+            color:#eef2f5; background:#383e46; padding:0 4px;}
         #TopoLine QPushButton:hover {background:#49535d;}
         #TopoLine QPushButton:disabled {color:#868e98;}
-        #TopoLine QPushButton#primary {background:#61d6bc; color:#132e2a; font-weight:bold; min-height:30px;}
+        #TopoLine QPushButton#primary {background:#61d6bc; color:#132e2a; font-weight:bold; min-height:24px;}
         #TopoLine QPushButton#primary:hover {background:#80e4cd;}
-        #TopoLine QTabBar::tab {padding:6px 11px; background:#30353c; color:#bdc7d3;}
+        #TopoLine QTabBar::tab {padding:2px 7px; background:#30353c; color:#bdc7d3;}
         #TopoLine QTabBar::tab:selected {color:#82e1cb; border-bottom:2px solid #61d6bc;}
         #TopoLine QTabWidget::pane {border:1px solid #444b54;}
         #TopoLine QTableWidget, #TopoLine QPlainTextEdit {color:#e1e6ed; background:#21252b;
@@ -41,8 +42,8 @@ class Panel(W.QWidget):
         #TopoLine QHeaderView::section {background:#393f48; color:#dbe2e9; border:0; padding:4px;}
         """)
         layout = W.QVBoxLayout(self)
-        layout.setContentsMargins(10, 9, 10, 9)
-        layout.setSpacing(7)
+        layout.setContentsMargins(7, 6, 7, 6)
+        layout.setSpacing(4)
         header = W.QHBoxLayout()
         layout.addLayout(header)
         title = self.label('title')
@@ -52,6 +53,9 @@ class Panel(W.QWidget):
         self.redo = self.button(header, 'redo', lambda: self.travel(True))
         self.language = W.QComboBox()
         self.language.addItems(['中文', 'English'])
+        self.language.setFixedWidth(78)
+        self.undo.setFixedWidth(46)
+        self.redo.setFixedWidth(46)
         header.addWidget(self.language)
         model = W.QHBoxLayout()
         layout.addLayout(model)
@@ -101,12 +105,12 @@ class Panel(W.QWidget):
         self.button(layout, 'generate', self.generate).setObjectName('primary')
         self.console = W.QPlainTextEdit()
         self.console.setReadOnly(True)
-        self.console.setFixedHeight(77)
+        self.console.setFixedHeight(58)
         layout.addWidget(self.console)
         self.language.currentIndexChanged.connect(self.translate)
         self.translate(0)
         self.log('hint')
-        self.resize(386, 472)
+        self.resize(322, 388)
 
     def label(self, key):
         obj = W.QLabel()
@@ -125,8 +129,8 @@ class Panel(W.QWidget):
         widget = W.QWidget()
         self.tabs.addTab(widget, '')
         layout = kind(widget)
-        layout.setContentsMargins(7, 7, 7, 7)
-        layout.setSpacing(5)
+        layout.setContentsMargins(5, 5, 5, 5)
+        layout.setSpacing(3)
         return layout
 
     @staticmethod
@@ -143,12 +147,12 @@ class Panel(W.QWidget):
     def table_widget(layout, columns):
         table = W.QTableWidget(0, columns)
         table.verticalHeader().hide()
-        table.verticalHeader().setDefaultSectionSize(24)
+        table.verticalHeader().setDefaultSectionSize(21)
         table.setShowGrid(False)
         head = table.horizontalHeader()
         head.setSectionResizeMode(W.QHeaderView.ResizeToContents)
         head.setSectionResizeMode(1, W.QHeaderView.Stretch)
-        table.setMinimumHeight(105)
+        table.setMinimumHeight(84)
         layout.addWidget(table, 1)
         return table
 
@@ -172,6 +176,8 @@ class Panel(W.QWidget):
                 item = W.QTableWidgetItem(text)
                 item.setFlags(Q.ItemIsEnabled)
                 self.keys.setItem(row, c, item)
+        self.keys.horizontalHeader().setSectionResizeMode(0, W.QHeaderView.Fixed)
+        self.keys.setColumnWidth(0, 97)
         self.keys.resizeRowsToContents()
         self.console.setPlainText('')
         for record in self.logs:
