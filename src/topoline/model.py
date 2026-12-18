@@ -197,7 +197,7 @@ class Sketch(object):
     def relax(self, center, percent, strength, visible):
         for r in self.regions.values():
             if r.visible and not r.locked:
-                r.grid.relax(self.surface, center, self.surface.size*percent/100, strength, visible)
+                r.grid = r.grid.relax(self.surface, center, self.surface.size*percent/100, strength, visible)
 
     def remove(self):
         for r in self.chosen():

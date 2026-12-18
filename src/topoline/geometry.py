@@ -2,6 +2,7 @@
 from __future__ import division
 from math import acos, degrees, sqrt
 from collections import defaultdict
+from copy import copy
 
 
 class Problem(ValueError):
@@ -180,7 +181,7 @@ class Grid(object):
 
     def relax(self, surface, center, radius, strength, visible):
         if not strength:
-            return
+            return self
         updated = {}
         for i, p in enumerate(self.vertices):
             d = sub(center, p)
@@ -190,9 +191,13 @@ class Grid(object):
             updated[i] = surface.closest(mix(p, target, strength))
         if updated:
             self.validate(updated)
+            changed = copy(self)
+            changed.vertices = self.vertices[:]
             for i, p in updated.items():
-                self.vertices[i] = p
-            self.version += 1
+                changed.vertices[i] = p
+            changed.version += 1
+            return changed
+        return self
 
     def validate(self, updates=None):
         for face in self.faces:

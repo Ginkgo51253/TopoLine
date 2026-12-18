@@ -46,7 +46,9 @@ class Geometry(unittest.TestCase):
         old = list(g.vertices)
         g.relax(Plane(), square[0], .1, .3, lambda p: False)
         self.assertEqual(g.vertices, old)
-        g.relax(Plane(), square[0], .1, .3, lambda p: True)
+        before = g
+        g = g.relax(Plane(), square[0], .1, .3, lambda p: True)
+        self.assertEqual(before.vertices, old)
         self.assertNotEqual(g.vertices[0], old[0])
         self.assertEqual(g.vertices[1:], old[1:])
 
