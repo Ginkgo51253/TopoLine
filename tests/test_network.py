@@ -84,6 +84,22 @@ class GuideNetwork(unittest.TestCase):
         self.assertEqual(3, len(s.regions))
         self.assertEqual(2,sum((8,9) in boundary(r.loop) for r in s.regions.values()))
 
+    def test_shared_samples_stay_together(self):
+        s = self.s
+        def rim(r, a, b):
+            index = r.loop.index(a)
+            if r.loop[(index+1)%len(r.loop)] != b:
+                index = r.loop.index(b)
+            return sorted(r.grid.vertices[j] for j in r.grid.rims[index])
+        right = draw(s,[2,(8,0),(8,2),3])
+        self.assertEqual(rim(self.r,2,3),rim(right,2,3))
+        i = s.split((2,3),(2.,.83,0.))
+        s.rebuild((7,False,35))
+        s.relax((2.,0.,0.), 10, .25, lambda p:True)
+        for a,b in ((2,i),(i,3)):
+            self.assertEqual(rim(self.r,a,b),rim(right,a,b))
+            self.assertIn(s.points[i],rim(right,a,b))
+
     def test_locked_chord_and_crossing_transaction(self):
         s = self.s
         self.r.locked = True

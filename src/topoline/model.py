@@ -86,9 +86,32 @@ class Sketch(object):
         self.edges.update(boundary(loop))
         return r
 
-    def mesh(self, loop, points=None, settings=None):
+    def meshes(self, loops, replacing=(), points=None, settings=None):
+        """Build affected grids together. Read shared edges from untouched grids first."""
         data = self.points if points is None else points
-        return build([data[i] for i in loop], self.surface, settings or self.settings)
+        needed = set(e for loop in loops for e in boundary(loop))
+        known, result = {}, []
+
+        def remember(loop, grid):
+            for (a,b), rim in zip(pairs(loop),grid.rims):
+                if edge(a,b) in needed and (a,b) not in known:
+                    path = [grid.vertices[i] for i in rim]
+                    known[a,b], known[b,a] = path, path[::-1]
+
+        omitted = set(replacing)
+        for r in self.regions.values():
+            if r not in omitted:
+                remember(r.loop,r.grid)
+        for loop in loops:
+            shared = {}
+            for a,b in pairs(loop):
+                if (a,b) in known:
+                    shared[data[a],data[b]] = known[a,b]
+                    shared[data[b],data[a]] = known[b,a]
+            grid = build([data[i] for i in loop], self.surface, settings or self.settings, shared)
+            remember(loop,grid)
+            result.append(grid)
+        return result
 
     def finish(self):
         if len(self.chain) >= 3:
@@ -129,7 +152,7 @@ class Sketch(object):
             parent = outlines.get(frozenset(boundary(loops[0]) ^ boundary(loops[1])))
             if parent and parent.locked:
                 raise Problem('locked')
-        grids = [self.mesh(loop) for loop in loops]
+        grids = self.meshes(loops, [parent])
         self.edges.update(stroke)
         result = None
         if parent:
@@ -145,6 +168,7 @@ class Sketch(object):
         # Split, connect and remesh on an isolated draft. A failed last
         # segment must not leave a split edge or a partial history step.
         draft = clone(self)
+        draft._paths = self._paths
         node = draft.split(line, p)
         if self.chain and self.chain[-1] in line:
             result = None
@@ -174,9 +198,10 @@ class Sketch(object):
         self.check(ids, set())
         points = self.points.copy()
         points.update(updates)
-        grids = [(r, self.mesh(r.loop, points)) for r in self.regions.values() if ids.intersection(r.loop)]
+        targets = [r for r in self.regions.values() if ids.intersection(r.loop)]
+        grids = self.meshes([r.loop for r in targets], targets, points)
         self.points = points
-        for r, grid in grids:
+        for r, grid in zip(targets,grids):
             r.grid = grid
 
     def split(self, line, p):
@@ -193,11 +218,9 @@ class Sketch(object):
 
         data = self.points.copy()
         data[node] = p
-        changes = []
-        for r in self.regions.values():
-            if line in boundary(r.loop):
-                loop = insert(r.loop, True)
-                changes.append((r, loop, self.mesh(loop, data)))
+        targets = [r for r in self.regions.values() if line in boundary(r.loop)]
+        loops = [insert(r.loop,True) for r in targets]
+        grids = self.meshes(loops,targets,data)
         self.new_point(p)
         if line in self.edges:
             self.edges.remove(line)
@@ -206,7 +229,7 @@ class Sketch(object):
             self.fresh.add(node)
         self.chain = insert(self.chain, False)
         self.lines.discard(line)
-        for r, loop, grid in changes:
+        for r, loop, grid in zip(targets,loops,grids):
             r.loop, r.grid = loop, grid
         return node
 
@@ -232,33 +255,42 @@ class Sketch(object):
                 continue
             loop = [i for i in r.loop if i not in nodes]
             if len(loop) < 3 or removed.intersection(r.loop) or not boundary(loop) <= edges:
-                changes.append((r, None, None))
+                changes.append((r, None))
             else:
-                changes.append((r, loop, self.mesh(loop, points)))
+                changes.append((r, loop))
+        grids = iter(self.meshes([loop for r,loop in changes if loop], [r for r,loop in changes], points))
         self.points, self.edges = points, edges
         self.chain, self.fresh = [], set()
         self.nodes.clear()
         self.lines.clear()
-        for r, loop, grid in changes:
+        for r, loop in changes:
             if loop is None:
                 del self.regions[r.key]
                 self.selected.discard(r.key)
             else:
-                r.loop, r.grid = loop, grid
+                r.loop, r.grid = loop, next(grids)
 
     def rebuild(self, settings=None):
         targets = self.chosen() if settings is None else [
             r for r in self.regions.values() if not r.locked]
-        changes = [(r, self.mesh(r.loop, settings=settings)) for r in targets]
+        grids = self.meshes([r.loop for r in targets],targets,settings=settings)
         if settings is not None:
             self.settings = settings
-        for r, grid in changes:
+        for r, grid in zip(targets,grids):
             r.grid = grid
 
     def relax(self, center, percent, strength, visible):
         radius = self.surface.size*percent/100
-        changes = [(r, r.grid.relax(self.surface, center, radius, strength, visible))
-                   for r in self.regions.values() if r.visible and not r.locked]
+        counts = defaultdict(int)
+        for r in self.regions.values():
+            for e in boundary(r.loop):
+                counts[e] += 1
+        changes = []
+        for r in self.regions.values():
+            if r.visible and not r.locked:
+                pinned = {i for e,rim in zip(pairs(r.loop),r.grid.rims)
+                          if counts[edge(*e)] > 1 for i in rim}
+                changes.append((r,r.grid.relax(self.surface,center,radius,strength,visible,pinned)))
         for r, grid in changes:
             r.grid = grid
 
@@ -281,6 +313,8 @@ class Sketch(object):
             for i in r.loop:
                 coordinates[i] = reflect(self.points[i])
             grid = Grid([reflect(v) for v in r.grid.vertices], [f[::-1] for f in r.grid.faces])
+            rims = r.grid.rims
+            grid.rims = [rim[::-1] for rim in rims[-2::-1]+rims[-1:]]
             grid.validate()
             copies.append((r.loop[::-1], grid))
         mapping = {}
@@ -322,7 +356,7 @@ class Sketch(object):
             loop.append(nxt)
         if len(loop) != len(graph):
             raise Problem('adjacent')
-        grid = self.mesh(loop)
+        grid = self.meshes([loop],group)[0]
         keep = group[0]
         for other in self.regions.values():
             if other not in group:

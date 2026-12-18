@@ -170,6 +170,7 @@ def patches(loop, angle):
 class Grid(object):
     def __init__(self, vertices, faces):
         self.vertices, self.faces = vertices, faces
+        self.rims = []
         self.neighbors = defaultdict(set)
         self.edges = set()
         for face in faces:
@@ -179,13 +180,13 @@ class Grid(object):
                 self.edges.add(edge(a, b))
         self.version = 0
 
-    def relax(self, surface, center, radius, strength, visible):
+    def relax(self, surface, center, radius, strength, visible, pinned=()):
         if not strength:
             return self
         updated = {}
         for i, p in enumerate(self.vertices):
             d = sub(center, p)
-            if dot(d, d) > radius*radius or not visible(p):
+            if i in pinned or dot(d, d) > radius*radius or not visible(p):
                 continue
             target = mean([self.vertices[j] for j in self.neighbors[i]])
             updated[i] = surface.closest(mix(p, target, strength))
@@ -215,33 +216,84 @@ class Grid(object):
                 raise Problem('fold')
 
 
-def build(loop, surface, settings):
+def aligned_sides(first, second, nominal, shared, counts):
+    """Pin inserted guide points and reuse existing subdivisions on shared runs."""
+    sides = [list(zip(side, side[1:])) for side in (first, second)]
+    fixed, minimum = [], []
+    for segments in sides:
+        required = sum(len(shared[e])-1 if e in shared else 1 for e in segments)
+        minimum.append(required)
+        if all(e in shared for e in segments):
+            fixed.append(required)
+    total = max(minimum+[max(fixed) if fixed else nominal])
+
+    def side(segments):
+        steps = [len(shared[e])-1 if e in shared else 1 for e in segments]
+        free = [i for i,e in enumerate(segments) if e not in shared] or list(range(len(segments)))
+        sizes = {i:length(sub(*segments[i])) for i in free}
+        # Distribute spare subdivisions to the longest remaining interval.
+        if len(free) == 1:
+            steps[free[0]] += total-sum(steps)
+        for _ in range(total-sum(steps)):
+            i = max(free, key=lambda j:sizes[j]/steps[j])
+            steps[i] += 1
+        result = [segments[0][0]]
+        for (a,b), n in zip(segments, steps):
+            counts[edge(a,b)] = n
+            result.extend(samples([a,b], n)[1:])
+        return result
+
+    return side(sides[0]), side(sides[1]), total
+
+
+def build(loop, surface, settings, shared=None):
     count, fixed, angle = settings
+    shared = shared or {}
     blocks = patches(loop, angle)
     vertices, faces, indices = [], [], {}
     precision = surface.size*1.e-8
+    counts, runs = {}, {}
+
+    def record(path, ids):
+        offset = 0
+        for a,b in zip(path,path[1:]):
+            n = counts[edge(a,b)] if len(blocks) == 1 else half
+            run = tuple(ids[offset:offset+n+1])
+            runs[a,b], runs[b,a] = run, run[::-1]
+            offset += n
+
+    def quantize(p):
+        return tuple(int(round(v/precision)) for v in p)
 
     def vertex(p):
-        key = tuple(int(round(v/precision)) for v in p)
+        key = quantize(p)
         if key not in indices:
             indices[key] = len(vertices)
             vertices.append(surface.closest(p))
         return indices[key]
 
+    if len(blocks) > 1:
+        known = [len(path)-1 for path in shared.values() if len(path)%2]
+        half = (known[0]//2 if known and min(known) == max(known) else max(1, (count+1)//2))
+
     for bottom, right, top, left in blocks:
         nx = ny = count
         if len(blocks) > 1:
-            nx = ny = max(1, (count+1)//2)
+            nx = ny = half
         elif not fixed:
             width = path_length(bottom)+path_length(top)
             height = path_length(left)+path_length(right)
             nx = max(1, int(round(width*count/max(width, height))))
             ny = max(1, int(round(height*count/max(width, height))))
+        if len(blocks) == 1:
+            b, t, nx = aligned_sides(bottom, top[::-1], nx, shared, counts)
+            l, r, ny = aligned_sides(left[::-1], right, ny, shared, counts)
+        else:
+            b, t = samples(bottom, nx), samples(top[::-1], nx)
+            l, r = samples(left[::-1], ny), samples(right, ny)
         if len(faces)+nx*ny > 32768:
             raise Problem('dense')
-        b, t = samples(bottom, nx), samples(top[::-1], nx)
-        l, r = samples(left[::-1], ny), samples(right, ny)
-        previous = []
+        previous, col_left, col_right = [], [], []
         for j in range(ny+1):
             row = []
             v = j/ny
@@ -251,13 +303,38 @@ def build(loop, surface, settings):
                 along = mix(b[i], t[i], v)
                 across = mix(l[j], r[j], u)
                 base = mix(mix(b[0], b[-1], u), mix(t[0], t[-1], u), v)
-                row.append(vertex(add(along, sub(across, base))))
+                if j in (0,ny):
+                    p = b[i] if not j else t[i]
+                elif i in (0,nx):
+                    p = l[j] if not i else r[j]
+                else:
+                    p = add(along, sub(across, base))
+                row.append(vertex(p))
                 if i and j:
                     faces.append((previous[i-1], previous[i], row[i], row[i-1]))
+            col_left.append(row[0])
+            col_right.append(row[-1])
+            if j == 0:
+                record(bottom,row)
+            if j == ny:
+                record(top,row[::-1])
             previous = row
+        record(left,col_left[::-1])
+        record(right,col_right)
     first = [vertices[i] for i in faces[0]]
     if dot(normal(first), surface.normal(mean(first))) < 0:
         faces = [f[::-1] for f in faces]
     grid = Grid(vertices, faces)
+    for a,b in pairs(loop):
+        if len(blocks) == 1:
+            rim = runs[a,b]
+        else:
+            mid = mix(a,b)
+            rim = runs[a,mid][:-1]+runs[mid,b]
+        grid.rims.append(rim)
+        shared_path = shared.get((a,b))
+        if shared_path and len(shared_path) == len(rim):
+            for i,p in zip(rim, shared_path):
+                vertices[i] = p
     grid.validate()
     return grid
