@@ -4,6 +4,9 @@
 
 ## 2026-12-18
 
+- **变更**　插点、接线、自动分区按最后一次单击一起撤销。拖动中右键回到按下前，不增加历史。
+- **验证**　`tests/exercises.py` 双宿主对照撤销前后链与网格。离屏复测拖动失败及笔刷取消。
+
 - **变更**　插件编辑历史按操作分步，生成动作关联独立输出对象。
 - **原因**　落实需求基线和当日补充的撤销、重做要求。
 - **涉及源码**　`src/topoline/history.py` · `src/topoline/panel.py` · `src/topoline/maxhost.py` · `src/topoline/maya.py`

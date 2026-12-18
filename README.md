@@ -13,14 +13,23 @@
 
 1. 选择一个可编辑的多边形对象。Max 支持 Editable Poly 或 Editable Mesh，Maya 需要无输入历史的 polygon mesh。若对象带修改器或历史，请先制作独立副本，在副本上处理。
 2. 点 **开始编辑** 自动加载当前选择。沿同一块表面依次点四个角，再点回起点。矩形按比例分配网格，正方形默认得到 8 × 8 面。用「段数均匀」固定两个方向的分段。
-3. 拖动引导点调整边界。单击边插点，按住 Shift 左拖松弛预览。要画相邻区域，在点线页从已有端点起笔，画出外沿，再点共享边的另一个端点，点回起点。
+3. 在 **点线工具** 中点已有顶点起笔，画出相邻区域的外沿，落到另一个已有顶点或边上。新线和原有引导线围成一圈就自动铺面。按住 Shift 左拖可松弛网格。
 4. 在 **区域工具** 中选行，双击名称改名。显隐控制预览和生成，锁定保护已完成的区域。合并时按住 Ctrl 选中相邻行。镜像以模型包围盒中心为基准，选择世界轴。重算会覆盖所选区域手工松弛的结果。
 5. 点 **生成模型**。所有可见区域合成一个独立的 `TopoMesh` 对象，包含各区域的四边面。隐藏区不生成。分区保持独立，若需要一块连续网格可先合并共边区域。
+
+## 沿现有区域继续画
+
+假设已有四边形 A–B–C–D。在 B 上点一下，向外点出 E 和 F，再点 C。工具会借用 B–C，直接铺出 B–E–F–C。到 C 就收笔。两个独立区域之间只接一条线时保留这条线，再连另一侧围成一圈后铺面。
+
+黄色线跟随鼠标，靠近旧点时点会放大，靠近边时整条边和插点位置会亮起。浅绿线表示存在可借用的边界，粉色提示交叉或 Alt 删除目标。若闭合失败，请看控制台提示。可以用 Backspace 退一步调整。
 
 ## 常用操作
 
 | 操作 | 方法 |
 | --- | --- |
+| 插点与接线 | 单击或双击引导边，在高亮处插点。空手点击边后可从新点继续画。已有画线起点时再点另一条边，会插点并接线 |
+| 移动点线 | 拖动已有点或整条边。拖动选中的点线时整组选中项跟随。松开提交，拖动中右键取消 |
+| 松弛 | 按住 Shift 移动鼠标查看范围，按住左键刷过网格。共享边上的点保持原位 |
 | 收笔 | Enter 或右键。三个及以上的点闭合成区，更短的链保留为引导点线 |
 | 退一点 / 放弃 | Backspace 退一点。Esc 放弃未收笔的链并退出编辑 |
 | 选择和删除 | Ctrl 单击点线或从空白处拖框。Delete 删除所选点线。Alt 单击删除一个点，只有两条邻边时自动接合 |
@@ -30,7 +39,7 @@
 
 ## 撤销和恢复
 
-一次拖点或一笔松弛记为一步。撤销后进行了新编辑，原来的重做分支会清空。插件保留最近至多 100 步，重载大模型或高密度区域时会提前淘汰较早的记录。切换语言和页签不占用编辑历史。
+一次拖动或一笔松弛记为一步。最后一次单击触发的插点、接线和铺面一起撤销，回到落笔前的线。悬停和右键取消拖动不占历史。撤销后进行了新编辑，原来的重做分支会清空。插件保留最近至多 100 步，重载大模型或高密度区域时会提前淘汰较早的记录。切换语言和页签不占用编辑历史。
 
 退出编辑会清掉视口预览，保留面板中的草图和历史。此时视口按键回到宿主，插件操作仍可用标题行按钮撤销。若只想回到加载前，可撤销加载或关闭面板。关闭面板会丢弃草图与插件历史，已生成的对象仍在场景中，可手动删除。
 
@@ -47,6 +56,8 @@
 
 ## English quick start
 
-Drag the Max or Maya script into its viewport. Select one editable mesh without modifiers or incoming construction history. Switch to English and click **Start editing**. Click the surface to draw a boundary. Click the first point or press Enter to close it. Drag a point to reshape the patch. Shift-drag to relax the preview. Use **Regions** to select, hide, lock, mirror, merge or rebuild patches.
+Drag the Max or Maya script into its viewport. Select one editable mesh without modifiers or incoming construction history. Switch to English and click **Start editing**. Click the surface to draw a boundary. Click the first point or press Enter to close it.
+
+Start on an existing point and finish on another point or edge. A new loop fills immediately. Click an edge to insert a point at the highlighted position. Drag a point, edge or selection to move it. Right-click during a drag to cancel. Shift-drag to relax the preview. Use **Regions** to select, hide, lock, mirror, merge or rebuild patches.
 
 **Generate mesh** creates a separate object from all visible quads. Undo with Ctrl+Z and redo with Ctrl+Y or Ctrl+Shift+Z in the editing viewport. The title buttons also work after exiting edit mode. Closing the panel clears the sketch and its history. Delete the generated object manually if needed. The source mesh stays intact.
