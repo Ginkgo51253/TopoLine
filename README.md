@@ -279,3 +279,9 @@ In **Regions**, Ctrl-click or Shift-click rows, then right-click a selected row 
 **Generate mesh** creates a separate object from all visible quads. Undo with Ctrl+Z and redo with Ctrl+Y or Ctrl+Shift+Z in the editing viewport. The title buttons also work after exiting edit mode. Closing the panel clears the sketch and its history. Delete the generated object manually if needed. The source mesh stays intact.
 
 Use **Export → Export sketch** to save a `.topoline` file before closing. Load the same model in the same position and units, then **Import sketch** and resume editing. Import replaces the sketch in one undo step. Click a guide point to select it and press Delete to remove it. When shared counts conflict, merging can rebuild compatible subdivisions. The panel asks before replacing manual relaxation or changing fixed counts.
+
+## 许可证
+
+本项目采用 [MIT 许可证](LICENSE)（Copyright (c) 2026 Ginkgo 银杏）。可自由使用、修改、商用和再分发，需保留版权与许可声明。离线包内的 `LICENSE` 与仓库根目录一致。
+
+This project is licensed under the [MIT License](LICENSE).

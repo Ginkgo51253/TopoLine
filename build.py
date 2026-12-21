@@ -58,7 +58,7 @@ def main():
     lines += ['    python.execute ("import base64,zlib;eval(compile(zlib.decompress(base64.b64decode(\'" + src + "\')),\'TopoLine\',\'exec\'),{})")', ')', '']
     maxfile.write_bytes('\r\n'.join(lines).encode('utf-8-sig'))
     with zipfile.ZipFile(ARCHIVE, 'w', zipfile.ZIP_DEFLATED) as package:
-        for file in (maxfile, maya, ROOT/'README.md'):
+        for file in (maxfile, maya, ROOT/'README.md', ROOT/'LICENSE'):
             package.write(file, file.name)
     digest = hashlib.sha256(ARCHIVE.read_bytes()).hexdigest()
     ARCHIVE.with_suffix('.zip.sha256').write_text(digest+'  '+ARCHIVE.name+'\n', encoding='ascii')

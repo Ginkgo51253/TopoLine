@@ -20,8 +20,9 @@ def check():
     assert path.with_suffix('.zip.sha256').read_text('ascii').split() == [digest, path.name]
     with zipfile.ZipFile(path) as archive:
         assert archive.testzip() is None
-        assert sorted(archive.namelist()) == ['README.md', 'TopoLine_Max.ms', 'TopoLine_Maya.py']
+        assert sorted(archive.namelist()) == ['LICENSE', 'README.md', 'TopoLine_Max.ms', 'TopoLine_Maya.py']
         assert archive.read('README.md') == (DEST.parent/'README.md').read_bytes()
+        assert archive.read('LICENSE') == (DEST.parent/'LICENSE').read_bytes()
         mx = archive.read('TopoLine_Max.ms')
         maya = archive.read('TopoLine_Maya.py')
         marker = ('TopoLine '+VERSION).encode('ascii')
