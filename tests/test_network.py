@@ -3,6 +3,7 @@ from __future__ import division
 import unittest
 from test_geometry import Plane, square, Problem
 from topoline.model import Sketch, boundary
+from topoline import paving
 from topoline.network import crossings
 from topoline.history import clone, same
 
@@ -52,6 +53,107 @@ class GuideNetwork(unittest.TestCase):
         self.assertEqual(3,len(s.regions))
         self.assertFalse(s.chain)
 
+    def test_unfilled_outline_can_be_repaired(self):
+        s = self.s
+        original = s.output()
+        for p in [(4.,0.),(6.,2.),(4.,2.),(6.,0.)]:
+            s.append(p+(0.,))
+        r = s.append(node=5)
+        self.assertFalse(s.chain)
+        self.assertIsNone(r.grid)
+        self.assertEqual('crossing',r.issue)
+        self.assertTrue(boundary(r.loop) <= s.visible()[1])
+        self.assertEqual(original,s.output())
+        r.locked = True
+        self.assertRaises(Problem,s.move,5,(3.,0.,0.))
+        r.locked = False
+        r.visible = False
+        self.assertFalse(boundary(r.loop) & s.visible()[1])
+        r.visible = True
+        s.move_many({6:(4.,2.,0.),7:(6.,2.,0.)})
+        self.assertIsNone(r.issue)
+        self.assertEqual(128,len(s.output()[1]))
+
+    def test_explicit_crossing_stays_closed_across_multiple_drags(self):
+        s = self.s
+        before = self.r.grid
+        draw(s,[(1,-1),(3,-1),(3,1),(1,1)])
+        r = s.finish()
+        self.assertFalse(s.chain)
+        self.assertEqual('crossing',r.issue)
+        self.assertIsNone(r.grid)
+        s.rebuild()
+        self.assertIsNone(r.grid)
+        s.move(5,(2.5,-1.,0.))
+        self.assertIsNone(r.grid)
+        s.move(8,(2.5,1.,0.))
+        self.assertTrue(r.grid)
+        self.assertIs(before,self.r.grid)
+
+    def test_repair_dense_and_degenerate(self):
+        s = Sketch(Plane())
+        draw(s,[(0,0),(1,0),(2,0)])
+        r = s.finish()
+        self.assertIsNone(r.grid)
+        self.assertRaises(Problem,s.output)
+        s.move(2,(1.,1.,0.))
+        self.assertIsNotNone(r.grid)
+        s = Sketch(Plane(),(128,True,35))
+        draw(s,[(0,0),(1,0),(2,0),(2,1),(2,2),(1,2),(0,2),(0,1),(-1,.5)])
+        r = s.finish()
+        self.assertEqual('dense', r.issue)
+        s.rebuild((6,True,35))
+        self.assertIsNone(r.grid)
+        s.selected = {r.key}
+        s.set_rules(paving.Rule(6,True,35,paving.AUTO,0))
+        self.assertTrue(r.grid)
+
+    def test_merged_guides_and_samples_are_preserved(self):
+        s = self.s
+        draw(s,[2,(4,0),(4,2),3])
+        s.selected.add('A1')
+        s.relax(square[0], 5, .23, lambda p:True)
+        edges = s.edges.copy()
+        def quads():
+            v,f = s.output()
+            return [tuple(v[i] for i in face) for face in f]
+        before = quads()
+        r = s.merge()
+        self.assertEqual(before,quads())
+        self.assertEqual(edges, r.guides)
+        self.assertEqual(edges, s.edges)
+        self.assertEqual(9,len(r.grid.seams[2,3]))
+        i = s.split((2,3),(2.,1.,0.))
+        self.assertTrue(all(i in part for part in r.parts))
+        s.move(i,(2.,.9,0.))
+        s.selected = {r.key}
+        s.set_rules(paving.Rule(6,True,35,paving.AUTO,0))
+        self.assertEqual(72,len(r.grid.faces))
+        self.assertEqual({(2,i),(3,i)},set(r.grid.seams))
+        old = {j:r.grid.vertices[j] for ids in r.grid.seams.values() for j in ids}
+        s.relax((2.,1.,0.),40,.3,lambda p:True)
+        self.assertTrue(all(p==r.grid.vertices[j] for j,p in old.items()))
+        r.visible = False
+        self.assertEqual((set(),set()),s.visible())
+        r.visible,r.locked = True,True
+        self.assertRaises(Problem,s.erase,[],[(2,i)])
+        self.assertRaises(Problem,s.move,i,(2.,1.,0.))
+        copy = s.mirror(0)[0]
+        self.assertEqual(2,len(copy.grid.seams))
+        self.assertTrue(set(copy.grid.seams)<=s.edges)
+
+    def test_merge_incompatible_samples_is_atomic(self):
+        s = self.s
+        s.selected = {'A1'}
+        s.set_rules(paving.Rule(7,True,35,paving.AUTO,0))
+        draw(s,[2,(3,1),3])
+        s.selected.add('A1')
+        before = clone(s)
+        self.assertRaises(Problem,s.merge)
+        self.assertTrue(same(s,before))
+        merged = s.merge(remesh=True)
+        self.assertEqual(9,len(merged.grid.seams[2,3]))
+
     def test_shared_guide_split_move_and_lock(self):
         s = self.s
         right = draw(s,[2,(4,0),(4,2),3])
@@ -94,7 +196,7 @@ class GuideNetwork(unittest.TestCase):
         right = draw(s,[2,(8,0),(8,2),3])
         self.assertEqual(rim(self.r,2,3),rim(right,2,3))
         i = s.split((2,3),(2.,.83,0.))
-        s.rebuild((7,False,35))
+        s.rebuild((2./7,False,35))
         s.relax((2.,0.,0.), 10, .25, lambda p:True)
         for a,b in ((2,i),(i,3)):
             self.assertEqual(rim(self.r,a,b),rim(right,a,b))

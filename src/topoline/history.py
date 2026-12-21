@@ -10,7 +10,7 @@ def clone(sketch):
         return None
     other = copy(sketch)
     other._paths = {}
-    for name in ('points', 'edges', 'chain', 'fresh', 'nodes', 'lines', 'selected'):
+    for name in ('points', 'edges', 'chain', 'fresh', 'nodes', 'lines', 'selected', 'faces'):
         setattr(other, name, copy(getattr(sketch, name)))
     other.regions = sketch.regions.copy()
     for key, region in sketch.regions.items():
@@ -23,7 +23,7 @@ def same(a, b):
     if a is None or b is None:
         return a is b
     for name in ('surface', 'settings', 'points', 'edges', 'chain', 'fresh',
-                 'nodes', 'lines', 'selected'):
+                 'nodes', 'lines', 'selected', 'faces', 'selection_kind', 'welded', 'welded_edges', 'continuation', 'ring_guide'):
         if getattr(a, name) != getattr(b, name):
             return False
     if list(a.regions) != list(b.regions):
@@ -55,7 +55,7 @@ class History(object):
         if a is not None:
             old = set(r.grid for r in b.regions.values()) if b else set()
             cost += len(a.points)+len(a.edges)
-            cost += sum(len(r.grid.vertices)*4 for r in a.regions.values() if r.grid not in old)
+            cost += sum(len(r.grid.vertices)*4 for r in a.regions.values() if r.grid and r.grid not in old)
             if not b or a.surface is not b.surface:
                 cost += 300000
         self.future.clear()

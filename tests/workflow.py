@@ -117,6 +117,7 @@ if is_maya:
         mc.refresh(force=True)
         assert not any(view.visible(v) for v in p.sketch.points.values())
         snap('back')
+        box_back()
         mc.lookThru(model_panel,'front')
         mc.refresh(force=True)
         mc.delete(back)
@@ -215,6 +216,7 @@ else:
         rt.completeRedraw()
         assert not any(view.visible(v) for v in p.sketch.points.values())
         snap('back')
+        box_back()
         rt.viewport.setType(rt.Name('view_top'))
         rt.execute('max zoomext sel')
         rt.completeRedraw()
@@ -223,9 +225,105 @@ else:
     def discard():
         rt.delete(source)
 
+    def open_stroke_escape(h):
+        start = len(p.history.past)
+        click(-h,-h)
+        click(h,-h)
+        click(h,h)
+        mouse('move',-h,h)
+        p.draw_hover()
+        chain = list(p.sketch.chain)
+        points = p.sketch.points.copy()
+        edges = p.sketch.all_edges()
+        assert len(chain) == 3 and len(edges) == 2 and p.preview.extra
+        listener = p.host.listener
+        host = sys.modules['_topoline_2.maxhost']
+        calls = []
+        class Guard(object):
+            def __getattr__(self, name):
+                calls.append(name)
+                raise AssertionError(name)
+
+        # SendMessage alone does not change the physical keyboard state.
+        # Model a held key without injecting keyboard input into other apps.
+        physical = listener.user.GetAsyncKeyState
+        logs = list(p.logs)
+        try:
+            listener.user.GetAsyncKeyState = lambda vk: -32768 if vk == 27 else physical(vk)
+            host.mx = Guard()
+            user.SendMessageW(hwnd,0x100,27,0x10001)
+            user.SendMessageW(hwnd,0x102,27,0x10001)
+            user.SendMessageW(hwnd,0x100,27,0x40010001)
+            mouse('move',0,0)
+            listener.scan()
+            assert not calls and list(p.logs) == logs, (calls,p.logs)
+            assert p.sketch.chain == chain and not p.hover_timer.isActive()
+            assert listener.escape_timer.isActive()
+        finally:
+            host.mx = rt
+            listener.user.GetAsyncKeyState = physical
+        user.SendMessageW(hwnd,0x101,27,0xc0010001)
+        assert p.sketch.chain == chain  # No host work on the key-up stack either.
+        app.processEvents()
+        assert p.editing and not p.sketch.chain and not p.preview.extra
+        assert p.sketch.points == points and p.sketch.edges == edges and not p.sketch.regions
+        assert len(p.history.past) == start+4 and not listener.escape_timer.isActive()
+        snap('escape')
+        p.undo.click()
+        assert p.sketch.chain == chain
+        p.redo.click()
+        assert not p.sketch.chain and p.sketch.edges == edges
+        click(-h,h)
+        assert len(p.sketch.chain) == 1 and p.sketch.all_edges() == edges
+        p.undo.click()
+        logs = list(p.logs)
+        mouse('Press',h,h)
+        mouse('move',0,h)
+        assert p.gesture.mode == 'drag' and p.sketch.points != points
+        user.SendMessageW(hwnd,0x100,27,0x10001)
+        mouse('Release',0,h)  # No key-up delivered after losing focus.
+        assert not p.pending and not listener.active and p.sketch.points == points
+        assert len(p.history.past) == start+4 and list(p.logs) == logs, repr(p.logs)
+        p.undo.click()
+        app.sendEvent(p,G.QKeyEvent(C.QEvent.KeyPress,Q.Key_Escape,Q.NoModifier))
+        assert p.sketch.chain == chain
+        app.processEvents()
+        assert not p.sketch.chain and p.sketch.edges == edges and not p.sketch.regions
+        while len(p.history.past) > start:
+            p.travel(False)
+        assert not p.sketch.points
+        note('Esc: no pymxs on hold, 3 points, 2 open edges, undo/redo, new stroke and drag cancel OK')
+
+
+def hold(k,down):
+    if is_maya:
+        (QTest.keyPress if down else QTest.keyRelease)(window,k,Q.NoModifier,5)
+    else:
+        user.SendMessageW(hwnd,0x100 if down else 0x101,int(k),0)
+    app.processEvents()
+
+
+def tool_drag(k,a,b):
+    hold(k,True)
+    try:
+        assert p.held==('extend' if k==Q.Key_E else 'extrude'),repr((p.held,p.logs))
+        drag(a,b)
+    finally:
+        hold(k,False)
+
 
 def click(x,y,mod=Q.NoModifier, button=Q.LeftButton):
+    start = (mod==Q.NoModifier and button==Q.LeftButton and not p.sketch.chain and
+             not p.held and not p.active_tool)
+    if start and is_maya:
+        mouse('DClick',x,y)
+        return
     mouse('Click', x,y,mod,button)
+    if start:
+        pos = (center[0]+int(x)) | ((center[1]+int(y)) << 16)
+        user.SendMessageW(hwnd,0x203,1,pos)
+        user.SendMessageW(hwnd,0x202,0,pos)
+        app.processEvents()
 
 
 def drag(a,b,mod=Q.NoModifier):
@@ -240,10 +338,13 @@ def check():
     path = os.path.join(root, 'tests', 'exercises.py')
     with open(path, 'rb') as fd:
         eval(compile(fd.read(), '<exercises>', 'exec'), globals())
+    prefs = C.QTemporaryDir(base+'-prefs-XXXXXX')
+    assert prefs.isValid()
+    C.QSettings.setPath(C.QSettings.IniFormat,C.QSettings.UserScope,prefs.path())
     p = launch()
     note('window '+repr((p.size(),p.values)))
-    assert p.tabs.count() == 3
-    assert p.values == (8,0,35.,5.,.3)
+    assert p.tabs.count() == 7 and p.render_faces.isChecked()
+    assert p.values[:6] == (0,8,1.,35.,5.,.3)
     p.toggle.click()
     if p.editing or p.logs[-1][0] != 'missing':
         p.host.read()
@@ -252,23 +353,46 @@ def check():
     pristine = original()
     p.switch()
     assert p.editing, repr(p.logs)
+    assert p.loader.objectName() == 'loaded' and p.toggle.objectName() == 'editing'
+    cube_crease()
+    closed_cube()
     activate()
     h = span
+    region_spacing(p,W,C,click,h,shot=base)
+    if not is_maya:
+        open_stroke_escape(h)
+    advanced_tools(h)
+    edit_tools(h)
+    check_transitions(p,W,C,click,h,shot=base)
+    note('Adaptive 8/6 bridge and manual guides: cancel, apply, undo and redo OK')
+    repair_outline(h)
     click(-h,-h)
     assert len(p.sketch.chain) == 1, repr(p.logs)
     click(0,-h)
+    assert len(p.sketch.chain) == 2, ('second click', p.sketch.chain, p.held, p.active_tool, p.logs)
     key(Q.Key_Backspace)
-    assert len(p.sketch.chain) == 1
+    assert len(p.sketch.chain) == 1, ('backspace', p.sketch.chain, p.held, p.active_tool, p.logs)
     click(h,-h)
     click(h,h)
     click(-h,h)
+    mouse('move',-h//2,0)
+    key(Q.Key_Escape)
+    assert p.editing and not p.sketch.chain and len(p.sketch.edges) == 3
+    assert not p.sketch.regions and len(p.sketch.points)==4
+    p.undo.click()
+    assert len(p.sketch.chain)==4
     key(Q.Key_Return)
     assert len(p.sketch.regions) == 1, repr(p.logs)
     note('click, backspace, close OK '+repr(p.sketch.points))
     p.grab().save(base+'ui.png')
     snap('front')
+    viewport_keys(h)
+    sketch_files(h)
+    layouts(h)
+    brush_tools(h)
+    brush_sweeps_and_weld(h)
     p.language.setCurrentIndex(1)
-    p.tabs.setCurrentIndex(1)
+    p.tabs.setCurrentIndex(2)
     app.processEvents()
     p.grab().save(base+'en.png')
     p.tabs.setCurrentIndex(0)
@@ -286,13 +410,14 @@ def check():
     p.undo.click()
     assert len(p.sketch.regions) == 1 and p.sketch.points[1] != new
     before = p.sketch.output()[0]
-    drag((-h,-h),(-h+6,-h+4),Q.ShiftModifier)
+    drag((0,-h),(6,-h+4),Q.ShiftModifier)
     assert p.sketch.output()[0] != before, repr(p.logs)
     p.undo.click()
     assert p.sketch.output()[0] == before
     p.redo.click()
     assert p.sketch.output()[0] != before
     note('split, drag, brush, undo, redo OK')
+    p.table.selectAll()
     p.region('rebuild')
     p.table.item(0, 1).setText('Cap')
     p.table.item(0, 4).setCheckState(Q.Checked)
@@ -300,6 +425,7 @@ def check():
     assert p.logs[-1][0] == 'locked'
     p.undo.click()
     assert not p.sketch.regions['A1'].locked
+    p.table.clearSelection()
     click(h,-h)
     click(2*h,-h)
     click(2*h,h)
@@ -326,11 +452,17 @@ def check():
     p.undo.click()
     p.undo.click()
     assert all(r.visible for r in p.sketch.regions.values())
+    region_controls(p,W,G,C,base)
+    note('Region list context menu, multi-select, confirmation, cancel and undo OK')
     p.table.selectAll()
+    old_faces = len(p.sketch.output()[1])
     p.region('merge')
-    assert len(p.sketch.regions) == 1
-    p.region('remove')
-    assert not p.sketch.regions and len(p.sketch.edges) == 6
+    assert len(p.sketch.regions) == 1 and len(p.sketch.output()[1]) == old_faces
+    assert len(p.sketch.regions['A1'].grid.seams) == 1
+    button = next(b for b in p.findChildren(W.QPushButton) if b.text()==p.t('remove') and
+                  not isinstance(b.parentWidget(),W.QMessageBox))
+    check_delete_dialog(p,W,G,C,button.click,True)
+    assert not p.sketch.regions and not p.sketch.edges and not p.sketch.points
     p.undo.click()
     assert p.sketch.regions['A1'].name == 'Cap'
     note('lock, visibility, generation, merge, delete OK')
@@ -339,12 +471,17 @@ def check():
     note('Depth and picking OK')
     assert pristine == original()
     key(Q.Key_Escape)
-    assert not p.editing
+    assert p.editing
+    p.toggle.click()
+    assert not p.editing and not p.toggle.objectName() and p.loader.objectName() == 'loaded'
     clean()
     discard()
+    if not is_maya and os.getenv('TOPOLINE_CYLINDER_CASE'):
+        cylinder_case(os.environ['TOPOLINE_CYLINDER_CASE'])
     setup(True)
     pristine = original()
     p.load()
+    p.rule.setCurrentIndex(0)
     p.switch()
     activate()
     h = span//2
@@ -371,22 +508,52 @@ def check():
     note('source vertices and polygon indices unchanged')
     conflict()
     p.toggle.click()
+    assert p.editing
+    if not is_maya:
+        exiting = p.host.listener
+        user.SendMessageW(hwnd,0x100,27,0x10001)
+        assert exiting.escape_timer.isActive()
     p.close()
+    if not is_maya:
+        assert not exiting.escape_timer.isActive()
     clean()
+    assert app._topoline is None
+    reopened = launch_from_script()
+    assert reopened is not p and not reopened.sketch and not reopened.editing
+    app.processEvents()
+    assert app._topoline is reopened and not reopened.sketch
+    reopened.close()
     assert app._topoline is None
     note('PASS')
 
 
+def launch_from_script():
+    if is_maya:
+        assert executeDroppedPythonFile(os.path.join(root, u'交付物', 'TopoLine_Maya.py'), '')
+    else:
+        rt.fileIn(os.path.join(root,u'交付物','TopoLine_Max.ms'))
+    return app._topoline
+
+
 def test():
     note('start')
+    mode = os.getenv('TOPOLINE_MODE','regression')
     try:
-        check()
+        if mode=='regression':
+            check()
+        else:
+            script = os.path.join(root,'tests','jade.py')
+            with open(script,'rb') as src:
+                eval(compile(src.read(),'<jade>','exec'),globals())
+            jade(mode)
     except Exception:
         note(traceback.format_exc())
         if getattr(app, '_topoline', None):
-            note(repr(app._topoline.logs))
+            note(repr(list(app._topoline.logs)[-4:]))
             app._topoline.close()
     finally:
+        if mode=='interactive':
+            return
         if is_maya and 'topoline_' in os.environ['MAYA_APP_DIR']:
             mc.quit(force=True)
         if not is_maya and not rt.maxFileName:

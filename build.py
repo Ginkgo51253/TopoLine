@@ -5,23 +5,29 @@ from base64 import b64encode
 from zlib import compress
 import hashlib
 import zipfile
+from src.topoline import __version__ as VERSION
 
 ROOT = Path(__file__).resolve().parent
 DEST = ROOT/'交付物'
+ARCHIVE = DEST/('TopoLine_'+VERSION+'.zip')
 DEST.mkdir(exist_ok=True)
-COMMON = ['geometry', 'network', 'history', 'model', 'interaction', 'qt', 'labels', 'panel']
+COMMON = ['geometry', 'network', 'history', 'transition', 'paving', 'faces', 'model', 'brushes', 'project',
+          'sections', 'advanced', 'refine', 'joins', 'interaction', 'qt', 'labels', 'controls', 'editing', 'rule_ui', 'panel']
 
 
 def bundle(host):
     body = [
         '# -*- coding: utf-8 -*-',
+        '# TopoLine '+VERSION,
         'def _topoline_open():',
         '    import sys, types',
         '    name = "_topoline_2"',
         '    existing = sys.modules.get(name)',
-        '    if existing and hasattr(existing, "%s"):' % host,
+        '    if (existing and hasattr(existing, "%s") and' % host,
+        '            getattr(existing.qt.W.QApplication.instance(), "_topoline", None) is not None):',
         '        return existing.panel.show(existing.%s.Host())' % host,
         '    pkg = types.ModuleType(name)',
+        '    pkg.__version__ = %r' % VERSION,
         '    pkg.__path__ = []',
         '    sys.modules[name] = pkg',
         '    def install(key, source):',
@@ -47,17 +53,15 @@ def main():
     maya, maxfile = DEST/'TopoLine_Maya.py', DEST/'TopoLine_Max.ms'
     maya.write_bytes(bundle('maya'))
     payload = b64encode(compress(bundle('maxhost'), 9)).decode('ascii')
-    lines = ['-- 拓扑工具 · 3ds Max', '(', '    local src = ""']
+    lines = ['-- TopoLine '+VERSION+' · 拓扑工具 · 3ds Max', '(', '    local src = ""']
     lines += ['    src += "'+payload[i:i+900]+'"' for i in range(0, len(payload), 900)]
     lines += ['    python.execute ("import base64,zlib;eval(compile(zlib.decompress(base64.b64decode(\'" + src + "\')),\'TopoLine\',\'exec\'),{})")', ')', '']
     maxfile.write_bytes('\r\n'.join(lines).encode('utf-8-sig'))
-    archive = DEST/'TopoLine.zip'
-    with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as package:
+    with zipfile.ZipFile(ARCHIVE, 'w', zipfile.ZIP_DEFLATED) as package:
         for file in (maxfile, maya, ROOT/'README.md'):
-            if file.is_file():
-                package.write(file, file.name)
-    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    (DEST/'TopoLine.zip.sha256').write_text(digest+'  TopoLine.zip\n', encoding='ascii')
+            package.write(file, file.name)
+    digest = hashlib.sha256(ARCHIVE.read_bytes()).hexdigest()
+    ARCHIVE.with_suffix('.zip.sha256').write_text(digest+'  '+ARCHIVE.name+'\n', encoding='ascii')
     print(digest)
 
 

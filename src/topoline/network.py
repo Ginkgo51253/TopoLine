@@ -3,8 +3,8 @@
 from __future__ import division
 from math import atan2, ceil
 from collections import defaultdict
-from .geometry import (add, cross, dot, edge, length, mean, mix, mul,
-                       pairs, sub, unit)
+from .geometry import (Problem, add, crease_hits, cross, dot, edge, length, mean,
+                       mix, mul, normal, orient, pairs, planar, smooth_arc, sub, unit)
 
 
 def drape(surface, path):
@@ -16,12 +16,22 @@ def drape(surface, path):
     return result
 
 
+def guide(surface, a, b):
+    tol = surface.size*2.e-6
+    arc = smooth_arc(surface,a,b,8)
+    if arc:
+        return drape(surface,arc)
+    bends = [p for p,axis,across in crease_hits(surface,a,b)
+             if min(length(sub(a,p)),length(sub(b,p))) > tol]
+    return drape(surface,[a]+bends+[b])
+
+
 def guide_paths(surface, points, lines, cache):
     result = {}
     for e in lines:
         a, b = (points[i] for i in e)
         old = cache.get(e)
-        result[e] = old if old and old[0] == a and old[-1] == b else drape(surface, (a, b))
+        result[e] = old if old and old[0] == a and old[-1] == b else guide(surface, a, b)
     return result
 
 
@@ -139,3 +149,67 @@ def enclosed(points, lines, surface, last):
         if signed > 0:
             result.append(loop)
     return result
+
+
+def contains(points, outer, inner, surface):
+    """Test a new closed stroke against a local patch, not the camera projection."""
+    common = set(outer).intersection(inner)
+    if len(common) >= 2:
+        return False
+    ring = [points[i] for i in outer]
+    n = unit(normal(ring))
+    k = max(range(3),key=lambda i:abs(n[i]))
+
+    def project(p):
+        return p[(k+1)%3],p[(k+2)%3]
+
+    poly = [project(p) for p in ring]
+    for i in inner:
+        if i in common:
+            continue
+        p = project(points[i])
+        hits = sum(1 for a,b in pairs(poly) if (a[1]>p[1]) != (b[1]>p[1]) and
+                   (orient(a,b,p)>0) == (b[1]>a[1]))
+        if not hits%2:
+            return False
+    # Two sides of a thin shell can have identical 2D silhouettes.
+    center = mean(ring)
+    depth = max(abs(dot(n,sub(p,center))) for p in ring)
+    tol = surface.size*1.e-5
+    for i in inner:
+        p = points[i]
+        base = sub(p,mul(n,dot(n,sub(p,center))))
+        if length(sub(surface.closest(base),p)) > max(tol,depth*2.,length(sub(base,p))*.5):
+            return False
+    return True
+
+
+def surround(points, outer, inner):
+    """Partition a collar with short, non-crossing bridges between its rings."""
+    if set(outer).intersection(inner):
+        raise Problem('inset')
+    n = normal([points[i] for i in outer])
+    if dot(n,normal([points[i] for i in inner])) < 0:
+        inner = inner[::-1]
+    # Starting on the shorter ring, distribute the spare vertices around it.
+    a,b = (outer,inner) if len(outer)<=len(inner) else (inner,outer)
+    m,h = len(a),len(b)
+    offsets = [int(i*h/m+.5) for i in range(m+1)]
+    def score(start):
+        return sum(length(sub(points[i],points[b[(start+offsets[j])%h]])) for j,i in enumerate(a))
+    for start in sorted(range(h),key=score):
+        ring = b[start:]+b[:start]+[b[start]]
+        parts = []
+        for j,(u,v) in enumerate(pairs(a)):
+            part = [u,v]+ring[offsets[j]:offsets[j+1]+1][::-1]
+            coords = [points[i] for i in part]
+            if (1 if a is outer else -1)*dot(n,normal(coords)) <= 0:
+                break
+            try:
+                planar(coords)
+            except Problem:
+                break
+            parts.append(part)
+        else:
+            return parts
+    raise Problem('inset')

@@ -9,18 +9,24 @@ import zipfile
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from build import DEST, bundle
+from build import ARCHIVE, DEST, VERSION, bundle
 
 
 def check():
-    path = DEST/'TopoLine.zip'
+    path = ARCHIVE
+    assert re.fullmatch(r'v\d+\.\d+\.\d+', VERSION)
+    assert path.name == 'TopoLine_'+VERSION+'.zip'
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    assert digest == (DEST/'TopoLine.zip.sha256').read_text('ascii').split()[0]
+    assert path.with_suffix('.zip.sha256').read_text('ascii').split() == [digest, path.name]
     with zipfile.ZipFile(path) as archive:
         assert archive.testzip() is None
         assert sorted(archive.namelist()) == ['README.md', 'TopoLine_Max.ms', 'TopoLine_Maya.py']
+        assert archive.read('README.md') == (DEST.parent/'README.md').read_bytes()
         mx = archive.read('TopoLine_Max.ms')
         maya = archive.read('TopoLine_Maya.py')
+        marker = ('TopoLine '+VERSION).encode('ascii')
+        assert marker in mx.splitlines()[0] and marker in maya.splitlines()[1]
+        assert marker in archive.read('README.md').splitlines()[0]
         assert mx == (DEST/'TopoLine_Max.ms').read_bytes()
         assert maya == (DEST/'TopoLine_Maya.py').read_bytes() == bundle('maya')
         assert mx.startswith(b'\xef\xbb\xbf') and b'\n' not in mx.replace(b'\r\n',b'')
